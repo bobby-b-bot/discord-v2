@@ -60,11 +60,14 @@ The quotes and keywords for a new install come from [`src/discordbot/defaults.js
 Each release is listed under [Releases](https://github.com/bobby-b-bot/discord-v2/releases), with what changed and anything to do when updating, and publishes a ready-built image: `ghcr.io/bobby-b-bot/discord-v2:<version>`. `docker-compose.yml` runs that image. To stay on one release, set `BOT_VERSION` (e.g. `BOT_VERSION=2.0.0`) in `.env` or Dockhand / Portainer; unset means the latest.
 
 ```bash
+git pull                 # the new docker-compose.yml, if it changed
 docker compose pull      # download the release's image
 docker compose up -d     # restart the bot on it
 ```
 
-To go back, set `BOT_VERSION` to the previous release and run the same two commands. Changed the code yourself? `docker compose up -d --build` builds it from this folder instead.
+Run all three: `docker-compose.yml` and the image go together. An image already on your server, `latest` included, doesn't update by itself: `docker compose pull` gets the new one.
+
+To go back, set `BOT_VERSION` to the previous release and run the last two commands. Going back to **2.1.0 or earlier** also needs that release's `docker-compose.yml`, because 2.1.1 changed how the database password is passed (an older image with the newer file fails with `fe_sendauth: no password supplied`): e.g. `git checkout v2.1.0 -- docker-compose.yml`, and `git checkout HEAD -- docker-compose.yml` to return to the current one. Changed the code yourself? `docker compose up -d --build` builds it from this folder instead.
 
 ### Changing the database password
 
