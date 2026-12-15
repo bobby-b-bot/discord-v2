@@ -57,7 +57,7 @@ The quotes and keywords for a new install come from [`src/discordbot/defaults.js
 
 ### Running it next to the other bots
 
-The control panel is on port **5002** of the host (5000 inside the container), so it doesn't clash with the Reddit (5000) and Telegram (5001) bots. To use another port, change the left side of `"5002:5000"` in `docker-compose.yml`.
+The control panel is on port **5002** of the host (5000 inside the container), so it doesn't clash with the Reddit (5000) and Telegram (5001) bots. To use another port, set `WEB_UI_PORT` (in `.env` or your deployment tool's environment settings), e.g. `WEB_UI_PORT=5004`. `docker-compose.yml` stays unchanged, so updates never conflict with it.
 
 ---
 

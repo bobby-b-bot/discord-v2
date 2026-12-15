@@ -98,7 +98,8 @@ class TestTimezone:
 class TestComposeWiring:
     """docker-compose.yml must pass every variable the app reads into the bot container."""
 
-    # Fixed inside the container (the Dockerfile's port and healthcheck depend on them)
+    # Fixed inside the container (the Dockerfile's port and healthcheck depend on them).
+    # WEB_UI_PORT only picks the host's port, in the bot's ports: mapping.
     NOT_IN_COMPOSE = {"WEB_UI_HOST", "WEB_UI_PORT"}
 
     def _variables_read_by_app(self) -> set[str]:
@@ -124,6 +125,10 @@ class TestComposeWiring:
     def test_every_variable_is_passed_to_the_container(self):
         missing = self._variables_read_by_app() - self._compose_bot_environment()
         assert not missing, f"Add these to the bot's environment in docker-compose.yml: {sorted(missing)}"
+
+    def test_container_port_stays_fixed(self):
+        # Passing these in would move the UI off port 5000 inside the container
+        assert not self.NOT_IN_COMPOSE & self._compose_bot_environment()
 
     def test_no_env_file_requirement(self):
         # Deployment tools (Dockhand, Portainer…) often don't provide a .env file
