@@ -295,6 +295,10 @@ class TestStatsParams:
         assert resp.get_json()["timezone"] == "America/Sao_Paulo"
         assert set(zones_seen.values()) == {"America/Sao_Paulo"}
 
+    def test_never_cached(self, app_client, zones_seen):
+        # Browsers must ask again every time, or they show stats from before
+        assert app_client.get("/api/stats").headers["Cache-Control"] == "no-store"
+
     @pytest.mark.parametrize("tz", ["Mars/Olympus", "../../etc/passwd", "UTC'; DROP TABLE x;--", "x" * 500])
     def test_unknown_timezone_returns_400(self, app_client, zones_seen, tz):
         resp = app_client.get("/api/stats", query_string={"tz": tz})

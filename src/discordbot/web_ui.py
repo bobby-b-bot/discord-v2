@@ -106,6 +106,18 @@ def _branding() -> dict[str, str]:
     return app.config["BRANDING"]
 
 
+@app.after_request
+def _no_store_api(resp):
+    """
+    API answers change all the time: tell browsers not to keep a copy. Without
+    this, a browser may reuse an old answer for a while (Firefox does), so the
+    page shows stale stats or config.
+    """
+    if request.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.errorhandler(413)
 def too_large(_err):
     limit_mb = MAX_REQUEST_BYTES // (1024 * 1024)
