@@ -1,0 +1,81 @@
+# Variables are read from a .env file next to this file, from your shell, or
+# from a deployment tool's environment settings (Dockhand, Portainer, …).
+# Only the ones marked "required" must be set; see .env.example for all of them.
+
+services:
+
+  # ── Postgres ────────────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       reddit_bot
+      POSTGRES_USER:     bot_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bot_user -d reddit_bot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Reddit Bot + Web UI ─────────────────────────────────────────────────────
+  bot:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy     # wait for Postgres to be ready
+    ports:
+      # Web UI. It is only reachable from the host when WEB_UI_PASSWORD is set.
+      # Change to "127.0.0.1:5000:5000" to keep it off your network entirely.
+      - "5000:5000"
+    environment:
+      # Points at the db service above
+      DATABASE_URL: postgresql://bot_user:${POSTGRES_PASSWORD}@db:5432/reddit_bot
+
+      # Reddit API credentials (required)
+      REDDIT_CLIENT_ID:     ${REDDIT_CLIENT_ID:?REDDIT_CLIENT_ID is required}
+      REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:?REDDIT_CLIENT_SECRET is required}
+      REDDIT_USERNAME:      ${REDDIT_USERNAME:?REDDIT_USERNAME is required}
+      REDDIT_PASSWORD:      ${REDDIT_PASSWORD:?REDDIT_PASSWORD is required}
+
+      # Everything below is optional: unset or empty means "use the default"
+      REDDIT_USER_AGENT: ${REDDIT_USER_AGENT:-}
+
+      # Web UI (without a password it is not reachable from outside the container)
+      WEB_UI_USERNAME: ${WEB_UI_USERNAME:-}
+      WEB_UI_PASSWORD: ${WEB_UI_PASSWORD:-}
+
+      # Matching: substring (default) or word; reply when tagged (default true)
+      TRIGGER_MATCH:     ${TRIGGER_MATCH:-}
+      REPLY_TO_MENTIONS: ${REPLY_TO_MENTIONS:-}
+
+      # Rate limits (0 disables a limit)
+      MAX_REPLIES_PER_HOUR:       ${MAX_REPLIES_PER_HOUR:-}
+      AUTHOR_COOLDOWN_HOURS:      ${AUTHOR_COOLDOWN_HOURS:-}
+      MAX_REPLIES_PER_SUBMISSION: ${MAX_REPLIES_PER_SUBMISSION:-}
+
+      # Tuning and logging
+      DB_POLL_INTERVAL:      ${DB_POLL_INTERVAL:-}
+      STREAM_IDLE_SLEEP:     ${STREAM_IDLE_SLEEP:-}
+      STREAM_PAUSE_ON_ERROR: ${STREAM_PAUSE_ON_ERROR:-}
+      LOG_LEVEL:             ${LOG_LEVEL:-}
+      LOG_FILE:              ${LOG_FILE:-}
+      TIMEZONE:              ${TIMEZONE:-}
+
+      # Branding
+      BRAND_NAME:         ${BRAND_NAME:-}
+      BRAND_TAGLINE:      ${BRAND_TAGLINE:-}
+      BRAND_ICON:         ${BRAND_ICON:-}
+      BRAND_LOGO_URL:     ${BRAND_LOGO_URL:-}
+      BRAND_ACCENT_COLOR: ${BRAND_ACCENT_COLOR:-}
+
+      # First-run defaults file inside the container; empty = the one built into the image.
+      # To use your own, mount it (e.g. ./my-defaults.json:/app/defaults.json:ro) and point here.
+      BOT_DEFAULTS_FILE: ${BOT_DEFAULTS_FILE:-}
+    # Logs go to stdout: view them with `docker compose logs -f bot`
+
+volumes:
+  postgres_data:   # durable DB storage

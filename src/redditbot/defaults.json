@@ -1,0 +1,13 @@
+{
+  "subreddits": ["test"],
+  "trigger_words": ["help me", "anyone know", "how do I", "confused about"],
+  "responses": [
+    "Hey! Sounds like you might need a hand. Check out the wiki — it has tons of great resources!",
+    "Great question! The community here is super helpful. Have you tried searching the subreddit first?",
+    "I saw this come up before! You might find an answer by searching older posts.",
+    "This is a common topic! Feel free to drop more details and someone will jump in to help.",
+    "Good luck with this! The folks here are knowledgeable — you'll get an answer soon. 😊"
+  ],
+  "blocked_users": [],
+  "branding": {}
+}

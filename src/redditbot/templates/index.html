@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ brand.name }} — Control Panel</title>
+  {% if brand.logo_url %}<link rel="icon" href="{{ brand.logo_url }}" />{% endif %}
+  <style>
+    /* Branding: set via BRAND_* environment variables (validated server-side) */
+    :root { --brand-accent: {{ brand.accent_color }}; }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2.5rem;
+    }
+    header h1 { font-size: 1.8rem; font-weight: 700; }
+    header h1 span { color: var(--brand-accent); }
+    header h1 .brand-logo {
+      height: 2.2rem; max-width: 6rem; object-fit: contain;
+      vertical-align: middle; margin-right: .4rem; border-radius: 6px;
+    }
+    header p  { color: #8b949e; margin-top: .4rem; font-size: .95rem; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.5rem;
+      max-width: 1100px;
+      margin: 0 auto 2rem;
+    }
+
+    .card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 1.4rem;
+      display: flex;
+      flex-direction: column;
+      gap: .9rem;
+    }
+    .card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+    }
+    .card h2 .badge {
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 20px;
+      font-size: .72rem;
+      padding: 1px 8px;
+      color: #8b949e;
+      font-weight: 500;
+    }
+    .card p.hint { font-size: .8rem; color: #6e7681; }
+
+    /* Tag input area */
+    .tag-box {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 7px;
+      padding: .5rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem;
+      min-height: 48px;
+      cursor: text;
+    }
+    .tag-box:focus-within { border-color: #58a6ff; }
+
+    .tag {
+      background: #1f6feb33;
+      border: 1px solid #1f6feb88;
+      border-radius: 20px;
+      padding: 3px 10px;
+      font-size: .82rem;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .tag.subreddit { background: #ff450022; border-color: #ff450066; }
+    .tag.trigger   { background: #3fb95022; border-color: #3fb95066; }
+    .tag.response  { background: #d2a43422; border-color: #d2a43466; border-radius: 7px; padding: 4px 10px; }
+
+    .tag button {
+      background: none;
+      border: none;
+      color: #8b949e;
+      cursor: pointer;
+      font-size: 1rem;
+      line-height: 1;
+      padding: 0;
+    }
+    .tag button:hover { color: #f85149; }
+
+    .tag-input {
+      background: none;
+      border: none;
+      outline: none;
+      color: #e6edf3;
+      font-size: .85rem;
+      flex: 1;
+      min-width: 120px;
+    }
+
+    /* Response textarea tags */
+    .response-list { display: flex; flex-direction: column; gap: .5rem; }
+    .response-item {
+      display: flex;
+      align-items: flex-start;
+      gap: .5rem;
+    }
+    .response-item textarea {
+      flex: 1;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 7px;
+      color: #e6edf3;
+      font-size: .85rem;
+      font-family: inherit;
+      padding: .5rem .7rem;
+      resize: vertical;
+      min-height: 60px;
+    }
+    .response-item textarea:focus { outline: none; border-color: #58a6ff; }
+    .response-item .del-btn {
+      background: none;
+      border: none;
+      color: #8b949e;
+      cursor: pointer;
+      font-size: 1.2rem;
+      padding: 4px;
+      margin-top: 2px;
+    }
+    .response-item .del-btn:hover { color: #f85149; }
+
+    .add-response-btn {
+      background: #21262d;
+      border: 1px dashed #30363d;
+      border-radius: 7px;
+      color: #8b949e;
+      cursor: pointer;
+      font-size: .85rem;
+      padding: .5rem;
+      width: 100%;
+      text-align: center;
+      transition: border-color .2s, color .2s;
+    }
+    .add-response-btn:hover { border-color: #58a6ff; color: #58a6ff; }
+
+    /* Save button */
+    .save-row {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    #save-btn {
+      background: #238636;
+      border: 1px solid #2ea043;
+      border-radius: 7px;
+      color: #fff;
+      cursor: pointer;
+      font-size: 1rem;
+      font-weight: 600;
+      padding: .6rem 2rem;
+      transition: background .2s;
+    }
+    #save-btn:hover   { background: #2ea043; }
+    #save-btn:disabled { background: #21262d; border-color: #30363d; color: #6e7681; cursor: not-allowed; }
+
+    #status {
+      font-size: .88rem;
+      padding: .4rem .9rem;
+      border-radius: 6px;
+      display: none;
+    }
+    #status.ok  { background: #1a3a1f; color: #3fb950; border: 1px solid #2ea04366; display: block; }
+    #status.err { background: #3a1a1a; color: #f85149; border: 1px solid #f8514966; display: block; }
+
+    .reload-note {
+      max-width: 1100px;
+      margin: 1.2rem auto 0;
+      font-size: .8rem;
+      color: #6e7681;
+      text-align: center;
+    }
+
+    /* ── Tabs ── */
+    .tabs {
+      display: flex;
+      gap: .5rem;
+      max-width: 1100px;
+      margin: 0 auto 1.5rem;
+      border-bottom: 1px solid #30363d;
+      padding-bottom: 0;
+    }
+    .tab-btn {
+      background: none;
+      border: none;
+      color: #8b949e;
+      cursor: pointer;
+      font-size: .95rem;
+      padding: .5rem 1.2rem;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color .2s, border-color .2s;
+    }
+    .tab-btn:hover  { color: #e6edf3; }
+    .tab-btn.active { color: #58a6ff; border-bottom-color: #58a6ff; }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* ── Stats ── */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1rem;
+      max-width: 1100px;
+      margin: 0 auto 1.5rem;
+    }
+    .stat-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 1.2rem 1rem;
+      text-align: center;
+    }
+    .stat-card .val {
+      font-size: 2rem;
+      font-weight: 700;
+      color: #58a6ff;
+      line-height: 1;
+    }
+    .stat-card .lbl {
+      font-size: .75rem;
+      color: #6e7681;
+      margin-top: .4rem;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    .chart-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 1.2rem 1.4rem;
+    }
+    .chart-card h3 {
+      font-size: .9rem;
+      font-weight: 600;
+      color: #8b949e;
+      margin-bottom: 1rem;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+    }
+
+    /* ── Bar charts ── */
+    .bar-list { display: flex; flex-direction: column; gap: .45rem; }
+    .bar-row  { display: flex; align-items: center; gap: .6rem; font-size: .82rem; }
+    .bar-label { width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #c9d1d9; flex-shrink: 0; }
+    .bar-label.wide { width: 160px; }
+    .bar-track { flex: 1; background: #21262d; border-radius: 4px; height: 12px; overflow: hidden; }
+    .bar-fill  { height: 100%; border-radius: 4px; background: #1f6feb; transition: width .4s; }
+    .bar-fill.orange { background: #e3b341; }
+    .bar-fill.green  { background: #3fb950; }
+    .bar-fill.purple { background: #8b949e; }
+    .bar-val  { width: 32px; text-align: right; color: #8b949e; font-size: .78rem; flex-shrink: 0; }
+
+    /* ── Time series (sparkline) ── */
+    .sparkline-wrap { width: 100%; height: 80px; }
+    svg.spark { width: 100%; height: 100%; overflow: visible; }
+    svg.spark path { fill: none; stroke: #1f6feb; stroke-width: 2; }
+    svg.spark .area { fill: #1f6feb22; stroke: none; }
+    svg.spark path.mention { stroke: #e3b341; stroke-dasharray: 6 4; }
+    .spark-legend { display: flex; gap: 1rem; font-size: .75rem; color: #8b949e; margin-top: .5rem; }
+    .spark-legend i { display: inline-block; width: 14px; height: 3px; margin-right: .35rem; vertical-align: middle; background: #1f6feb; }
+    .spark-legend i.mention { background: #e3b341; }
+
+    .days-toggle { display: flex; gap: .4rem; margin-bottom: .8rem; }
+    .days-btn {
+      background: #21262d; border: 1px solid #30363d; border-radius: 5px;
+      color: #8b949e; cursor: pointer; font-size: .75rem; padding: 2px 10px;
+    }
+    .days-btn.active { background: #1f6feb33; border-color: #1f6feb; color: #58a6ff; }
+
+    .stats-refresh {
+      max-width: 1100px;
+      margin: 1rem auto 0;
+      text-align: right;
+      font-size: .75rem;
+      color: #6e7681;
+    }
+    .stats-refresh button {
+      background: none; border: none; color: #58a6ff; cursor: pointer; font-size: .75rem;
+    }
+
+    .tz-row {
+      max-width: 1100px;
+      margin: 0 auto 1rem;
+      display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem;
+      font-size: .8rem; color: #8b949e;
+    }
+    .tz-row select {
+      background: #21262d; border: 1px solid #30363d; border-radius: 5px;
+      color: #c9d1d9; font-size: .8rem; padding: 3px 6px; max-width: 100%;
+    }
+    #tz-error { color: #f85149; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>
+    {%- if brand.logo_url %}<img class="brand-logo" src="{{ brand.logo_url }}" alt="" />
+    {%- elif brand.icon %}{{ brand.icon }} {% endif -%}
+    {{ brand.name }} <span>Control Panel</span>
+  </h1>
+  <p>{{ brand.tagline }}</p>
+</header>
+
+<!-- ── Tab navigation ── -->
+<nav class="tabs">
+  <button class="tab-btn active" onclick="switchTab('config')">⚙️ Config</button>
+  <button class="tab-btn"        onclick="switchTab('stats')">📊 Analytics</button>
+</nav>
+
+<!-- ══════════════════ CONFIG TAB ══════════════════ -->
+<div id="tab-config" class="tab-panel active">
+
+<div class="grid">
+
+  <!-- Subreddits -->
+  <div class="card">
+    <h2>📡 Subreddits <span class="badge" id="sub-count">0</span></h2>
+    <p class="hint">Type a name and press Enter or comma. No "r/" needed.</p>
+    <div class="tag-box" id="sub-box" onclick="focusInput('sub-input')">
+      <input class="tag-input" id="sub-input" placeholder="e.g. learnpython" />
+    </div>
+  </div>
+
+  <!-- Trigger words -->
+  <div class="card">
+    <h2>🎯 Trigger Words <span class="badge" id="trig-count">0</span></h2>
+    <p class="hint">The bot replies when a comment contains any of these phrases.</p>
+    <div class="tag-box" id="trig-box" onclick="focusInput('trig-input')">
+      <input class="tag-input" id="trig-input" placeholder="e.g. help me" maxlength="100" />
+    </div>
+  </div>
+
+  <!-- Blocked users -->
+  <div class="card">
+    <h2>🚫 Blocked Users <span class="badge" id="block-count">0</span></h2>
+    <p class="hint">The bot will never reply to these usernames (case-insensitive). No "u/" needed.</p>
+    <div class="tag-box" id="block-box" onclick="focusInput('block-input')">
+      <input class="tag-input" id="block-input" placeholder="e.g. spambot123" />
+    </div>
+  </div>
+
+  <!-- Responses — full width -->
+  <div class="card" style="grid-column: 1 / -1;">
+    <h2>💬 Responses <span class="badge" id="resp-count">0</span></h2>
+    <p class="hint">One is chosen at random when a trigger is detected. Each box is one message.</p>
+    <div class="response-list" id="resp-list"></div>
+    <button class="add-response-btn" onclick="addResponse('')">＋ Add response</button>
+  </div>
+
+</div>
+
+<div class="save-row">
+  <button id="save-btn" onclick="saveData()">💾 Save changes</button>
+  <div id="status"></div>
+</div>
+<p class="reload-note">⚡ Changes are hot-reloaded by the bot — no restart needed.</p>
+
+</div><!-- /tab-config -->
+
+<!-- ══════════════════ ANALYTICS TAB ══════════════════ -->
+<div id="tab-stats" class="tab-panel">
+
+  <!-- Timezone for days, hours and dates below (saved in this browser) -->
+  <div class="tz-row">
+    <label for="tz-select">🌍 Timezone</label>
+    <select id="tz-select" onchange="setTimezone(this.value)"></select>
+    <span id="tz-error"></span>
+  </div>
+
+  <!-- Overview KPI cards -->
+  <div class="stat-grid">
+    <div class="stat-card"><div class="val" id="s-total">—</div><div class="lbl">Total Replies</div></div>
+    <div class="stat-card"><div class="val" id="s-keyword">—</div><div class="lbl">🎯 Keyword Replies</div></div>
+    <div class="stat-card"><div class="val" id="s-mention">—</div><div class="lbl">📣 Mention Replies</div></div>
+    <div class="stat-card"><div class="val" id="s-subs">—</div><div class="lbl">Subreddits Hit</div></div>
+    <div class="stat-card"><div class="val" id="s-authors">—</div><div class="lbl">Unique Authors</div></div>
+    <div class="stat-card"><div class="val" id="s-first">—</div><div class="lbl">First Reply</div></div>
+    <div class="stat-card"><div class="val" id="s-last">—</div><div class="lbl">Last Reply</div></div>
+  </div>
+
+  <div class="charts-grid">
+
+    <!-- Replies over time -->
+    <div class="chart-card" style="grid-column: 1 / -1;">
+      <h3>📈 Replies Over Time</h3>
+      <div class="days-toggle">
+        <button class="days-btn active" onclick="setDays(7,this)">7d</button>
+        <button class="days-btn"        onclick="setDays(30,this)">30d</button>
+        <button class="days-btn"        onclick="setDays(90,this)">90d</button>
+      </div>
+      <div class="sparkline-wrap"><svg class="spark" id="spark-svg"></svg></div>
+      <div class="spark-legend"><span><i></i>All replies</span><span><i class="mention"></i>Mentions</span></div>
+    </div>
+
+    <!-- Top subreddits -->
+    <div class="chart-card">
+      <h3>📡 Top Subreddits</h3>
+      <div class="bar-list" id="bar-subreddits"></div>
+    </div>
+
+    <!-- Keyword vs mention -->
+    <div class="chart-card">
+      <h3>🔀 Replies by Type</h3>
+      <div class="bar-list" id="bar-sources"></div>
+    </div>
+
+    <!-- Top triggers -->
+    <div class="chart-card">
+      <h3>🎯 Top Trigger Words</h3>
+      <div class="bar-list" id="bar-triggers"></div>
+    </div>
+
+    <!-- By hour -->
+    <div class="chart-card">
+      <h3 id="hours-title">🕐 Activity by Hour</h3>
+      <div class="bar-list" id="bar-hours"></div>
+    </div>
+
+    <!-- By day of week -->
+    <div class="chart-card">
+      <h3>📅 Activity by Day of Week</h3>
+      <div class="bar-list" id="bar-dow"></div>
+    </div>
+
+    <!-- Top authors -->
+    <div class="chart-card">
+      <h3>👤 Top Authors Triggered</h3>
+      <div class="bar-list" id="bar-authors"></div>
+    </div>
+
+  </div>
+
+  <div class="stats-refresh">
+    Last refreshed: <span id="stats-ts">—</span> &nbsp;·&nbsp;
+    <button onclick="loadStats()">↻ Refresh</button>
+  </div>
+
+</div><!-- /tab-stats -->
+
+<script>
+  // ── State ──────────────────────────────────────────────
+  const state = { subreddits: [], trigger_words: [], responses: [], blocked_users: [] };
+
+  // ── Generic tag input ──────────────────────────────────
+  function focusInput(id) { document.getElementById(id).focus(); }
+
+  // Wires up one tag box. Call once per box: it reads state[key] on every
+  // render, so replacing the array (e.g. after loading) is fine.
+  function makeTagBox(boxId, inputId, key, cssClass, normalize = v => v) {
+    const box   = document.getElementById(boxId);
+    const input = document.getElementById(inputId);
+
+    function render() {
+      [...box.querySelectorAll(".tag")].forEach(t => t.remove());
+      state[key].forEach((val, i) => {
+        const tag = document.createElement("div");
+        tag.className = `tag ${cssClass}`;
+        const label = document.createElement("span");
+        label.textContent = val;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.title = "Remove";
+        btn.textContent = "×";
+        btn.addEventListener("click", () => { state[key].splice(i, 1); render(); });
+        tag.append(label, btn);
+        box.insertBefore(tag, input);
+      });
+      updateCounts();
+    }
+
+    function add(raw) {
+      const val = normalize(raw.trim());
+      if (val && !state[key].includes(val)) { state[key].push(val); render(); }
+    }
+
+    input.addEventListener("keydown", e => {
+      if (["Enter", ",", "Tab"].includes(e.key)) {
+        e.preventDefault();
+        add(input.value);
+        input.value = "";
+      } else if (e.key === "Backspace" && input.value === "" && state[key].length) {
+        state[key].pop();
+        render();
+      }
+    });
+
+    // Commit whatever is still typed in the input (used before saving)
+    function flush() { add(input.value); input.value = ""; }
+
+    return { render, flush };
+  }
+
+  const stripR = v => v.replace(/^r\//i, "");
+  const stripU = v => v.replace(/^u\//i, "");
+  const tagBoxes = [
+    makeTagBox("sub-box",   "sub-input",   "subreddits",    "subreddit", stripR),
+    makeTagBox("trig-box",  "trig-input",  "trigger_words", "trigger"),
+    makeTagBox("block-box", "block-input", "blocked_users", "purple",    stripU),
+  ];
+
+  // ── Boot ───────────────────────────────────────────────
+  fetch("/api/data")
+    .then(r => r.ok ? r.json() : r.json().then(d => Promise.reject(d.error || r.status)))
+    .then(data => {
+      state.subreddits    = data.subreddits    || [];
+      state.trigger_words = data.trigger_words || [];
+      state.responses     = data.responses     || [];
+      state.blocked_users = data.blocked_users || [];
+      renderAll();
+    })
+    .catch(err => showStatus("❌ Failed to load config: " + err, false));
+
+  // ── Responses ──────────────────────────────────────────
+  function renderResponses() {
+    const list = document.getElementById("resp-list");
+    list.innerHTML = "";
+    state.responses.forEach((r, i) => {
+      const row = document.createElement("div");
+      row.className = "response-item";
+      row.innerHTML = `
+        <textarea rows="2" oninput="state.responses[${i}]=this.value; updateCounts()">${escHtml(r)}</textarea>
+        <button class="del-btn" title="Remove" onclick="removeResponse(${i})">🗑</button>`;
+      list.appendChild(row);
+    });
+    updateCounts();
+  }
+
+  function addResponse(val) {
+    state.responses.push(val);
+    renderResponses();
+    // Focus the new textarea
+    const areas = document.querySelectorAll("#resp-list textarea");
+    if (areas.length) areas[areas.length - 1].focus();
+  }
+
+  function removeResponse(i) {
+    state.responses.splice(i, 1);
+    renderResponses();
+  }
+
+  // ── Counts ─────────────────────────────────────────────
+  function updateCounts() {
+    document.getElementById("sub-count").textContent   = state.subreddits.length;
+    document.getElementById("trig-count").textContent  = state.trigger_words.length;
+    document.getElementById("block-count").textContent = state.blocked_users.length;
+    document.getElementById("resp-count").textContent  = state.responses.length;
+  }
+
+  // ── Render all ─────────────────────────────────────────
+  function renderAll() {
+    tagBoxes.forEach(b => b.render());
+    renderResponses();
+  }
+
+  // ── Save ───────────────────────────────────────────────
+  function saveData() {
+    const btn = document.getElementById("save-btn");
+    btn.disabled = true;
+
+    // Commit any partially typed tag inputs (responses are bound via oninput)
+    tagBoxes.forEach(b => b.flush());
+
+    const payload = {
+      subreddits:    state.subreddits.filter(s => s.trim()),
+      trigger_words: state.trigger_words.filter(t => t.trim()),
+      responses:     state.responses.filter(r => r.trim()),
+      blocked_users: state.blocked_users.filter(u => u.trim()),
+    };
+
+    fetch("/api/data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+    .then(r => r.json().catch(() => ({ error: "HTTP " + r.status })))
+    .then(data => {
+      if (data.ok) showStatus("✅ " + data.message, true);
+      else         showStatus("❌ " + data.error,   false);
+    })
+    .catch(err => showStatus("❌ Network error: " + err, false))
+    .finally(() => { btn.disabled = false; });
+  }
+
+  function showStatus(msg, ok) {
+    const el = document.getElementById("status");
+    el.textContent  = msg;
+    el.className    = ok ? "ok" : "err";
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = ""; el.textContent = ""; }, 5000);
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+
+  // ── Tab switching ───────────────────────────────────────
+  function switchTab(name) {
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.getElementById("tab-" + name).classList.add("active");
+    document.querySelectorAll(".tab-btn").forEach(b => {
+      if (b.textContent.toLowerCase().includes(name === "config" ? "config" : "analytics"))
+        b.classList.add("active");
+    });
+    if (name === "stats") loadStats();
+  }
+
+  // ── Analytics ───────────────────────────────────────────
+  let _activeDays = 7;
+
+  // Timezone: the server's TIMEZONE unless this browser picked another one.
+  const SERVER_TZ = {{ default_timezone|tojson }};
+  const TZ_KEY    = "statsTimezone";
+  let _tz = localStorage.getItem(TZ_KEY) || SERVER_TZ;
+
+  function initTimezones() {
+    const select  = document.getElementById("tz-select");
+    const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let zones = [];
+    try { zones = Intl.supportedValuesOf("timeZone"); } catch (e) { /* older browser */ }
+    const opts = [[SERVER_TZ, "Bot default (" + SERVER_TZ + ")"]];
+    if (browser && browser !== SERVER_TZ) opts.push([browser, "This browser (" + browser + ")"]);
+    const seen = new Set(opts.map(o => o[0]));
+    for (const z of ["UTC", ...zones]) {
+      if (!seen.has(z)) { seen.add(z); opts.push([z, z.replace(/_/g, " ")]); }
+    }
+    if (!seen.has(_tz)) opts.push([_tz, _tz]);
+    select.innerHTML = "";
+    for (const [value, label] of opts) select.add(new Option(label, value));
+    select.value = _tz;
+  }
+
+  function setTimezone(tz) {
+    _tz = tz;
+    if (tz === SERVER_TZ) localStorage.removeItem(TZ_KEY);
+    else localStorage.setItem(TZ_KEY, tz);
+    loadStats();
+  }
+
+  function setDays(d, btn) {
+    _activeDays = d;
+    document.querySelectorAll(".days-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    loadStats();
+  }
+
+  function loadStats() {
+    if (!document.getElementById("tz-select").options.length) initTimezones();
+    const tzError = document.getElementById("tz-error");
+    fetch("/api/stats?days=" + _activeDays + "&tz=" + encodeURIComponent(_tz))
+      .then(r => r.json())
+      .then(data => {
+        if (data.error) { console.error(data.error); tzError.textContent = data.error; return; }
+        tzError.textContent = "";
+        document.getElementById("hours-title").textContent = "🕐 Activity by Hour (" + data.timezone + ")";
+        renderOverview(data.overview);
+        renderBars("bar-subreddits", data.by_subreddit, "subreddit", "replies", "");
+        renderBars("bar-sources",    data.by_source,    "source",    "replies", "green",  s => SOURCE_LABELS[s] || s, true);
+        renderBars("bar-triggers",   data.by_trigger,   "trigger",   "hits",    "orange");
+        renderBars("bar-hours",      data.by_hour,      "hour",      "replies", "green",  h => h + ":00");
+        renderBars("bar-dow",        data.by_dow,       "day",       "replies", "purple");
+        renderBars("bar-authors",    data.top_authors,  "author",    "triggers","orange", null, true);
+        renderSparkline(data.over_time);
+        document.getElementById("stats-ts").textContent = fmtInTz(new Date(), { timeStyle: "medium" });
+      })
+      .catch(e => console.error("Stats fetch error:", e));
+  }
+
+  const SOURCE_LABELS = { keyword: "🎯 Trigger word", mention: "📣 Tagged (u/…)" };
+
+  function renderOverview(o) {
+    document.getElementById("s-total").textContent   = o.total_replies   ?? "—";
+    document.getElementById("s-keyword").textContent = o.keyword_replies ?? "—";
+    document.getElementById("s-mention").textContent = o.mention_replies ?? "—";
+    document.getElementById("s-subs").textContent    = o.unique_subreddits ?? "—";
+    document.getElementById("s-authors").textContent = o.unique_authors   ?? "—";
+    document.getElementById("s-first").textContent   = o.first_reply ? fmtDate(o.first_reply) : "—";
+    document.getElementById("s-last").textContent    = o.last_reply  ? fmtDate(o.last_reply)  : "—";
+    document.getElementById("s-last").title          = o.last_reply
+      ? fmtInTz(new Date(o.last_reply), { dateStyle: "medium", timeStyle: "short" }) + " (" + _tz + ")" : "";
+  }
+
+  function renderBars(containerId, rows, labelKey, valKey, colorClass, labelFmt, wide) {
+    const el  = document.getElementById(containerId);
+    el.innerHTML = "";
+    if (!rows || rows.length === 0) {
+      el.innerHTML = "<p style='color:#6e7681;font-size:.8rem'>No data yet.</p>";
+      return;
+    }
+    const max = Math.max(...rows.map(r => r[valKey]), 1);
+    rows.forEach(r => {
+      const pct   = Math.round((r[valKey] / max) * 100);
+      const label = labelFmt ? labelFmt(r[labelKey]) : r[labelKey];
+      el.innerHTML += `
+        <div class="bar-row">
+          <span class="bar-label${wide ? " wide" : ""}" title="${escHtml(String(label))}">${escHtml(String(label))}</span>
+          <div class="bar-track"><div class="bar-fill ${colorClass}" style="width:${pct}%"></div></div>
+          <span class="bar-val">${r[valKey]}</span>
+        </div>`;
+    });
+  }
+
+  function renderSparkline(rows) {
+    const svg = document.getElementById("spark-svg");
+    svg.innerHTML = "";
+    // rows has one entry per day in the window, with zeros for quiet days.
+    if (!rows || !rows.some(r => r.replies > 0)) {
+      svg.innerHTML = "<text x='50%' y='50%' text-anchor='middle' fill='#6e7681' font-size='12'>No replies in this period.</text>";
+      return;
+    }
+    const W = 1000, H = 80, pad = 4;
+    const vals  = rows.map(r => r.replies);
+    const max   = Math.max(...vals, 1);
+    const xStep = (W - pad * 2) / Math.max(rows.length - 1, 1);
+
+    const y = v => H - pad - ((v / max) * (H - pad * 2));
+    const points  = rows.map((r, i) => [pad + i * xStep, y(r.replies)]);
+    const mPoints = rows.map((r, i) => [pad + i * xStep, y(r.mention || 0)]);
+    const mentionPath = "M " + mPoints.map(p => p.join(",")).join(" L ");
+
+    const linePath  = "M " + points.map(p => p.join(",")).join(" L ");
+    const areaPath  = linePath + ` L ${points[points.length-1][0]},${H} L ${points[0][0]},${H} Z`;
+
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.innerHTML = `
+      <path class="area" d="${areaPath}"/>
+      <path d="${linePath}"/>
+      <path class="mention" d="${mentionPath}"/>
+      ${points.map((p, i) => `
+        <circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#58a6ff">
+          <title>${rows[i].day}: ${rows[i].replies} replies (${rows[i].keyword ?? 0} keyword, ${rows[i].mention ?? 0} mention)</title>
+        </circle>`).join("")}`;
+  }
+
+  // Format a Date in the chosen timezone (falls back to the browser's if it doesn't know it).
+  function fmtInTz(d, opts) {
+    try { return d.toLocaleString(undefined, { ...opts, timeZone: _tz }); }
+    catch (e) { return d.toLocaleString(undefined, opts); }
+  }
+
+  function fmtDate(iso) {
+    return fmtInTz(new Date(iso), { month: "short", day: "numeric", year: "numeric" });
+  }
+</script>
+</body>
+</html>
