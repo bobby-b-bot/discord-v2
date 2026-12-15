@@ -26,6 +26,7 @@ import functools
 import logging
 import random
 import re
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
@@ -265,15 +266,39 @@ def is_connected(client: discord.Client) -> bool:
     return client.is_ready() and not client.is_closed() and ws is not None and ws.open
 
 
+# How often to erase old authors (see forget_old_authors)
+FORGET_AUTHORS_EVERY = 24 * 3600
+
+
+def forget_old_authors() -> None:
+    """Erase who sent messages older than AUTHOR_RETENTION_DAYS from the reply history."""
+    try:
+        erased = db.forget_old_authors(config.AUTHOR_RETENTION_DAYS)
+    except Exception as e:  # a database hiccup must not stop keep_alive; it runs again tomorrow
+        log.warning("Could not erase old authors from the reply history: %s", e)
+        return
+    if erased:
+        log.info("Erased the author of %d repl%s older than %d days",
+                 erased, "y" if erased == 1 else "ies", config.AUTHOR_RETENTION_DAYS)
+
+
 async def keep_alive(client: discord.Client, watcher: BotDataWatcher) -> None:
     """
-    Forever: pick up config changes, and record a heartbeat while connected.
-    discord.py reconnects by itself after a dropped connection; if that takes
-    longer than bot_state.HEARTBEAT_TIMEOUT, /health reports the bot as down.
+    Forever: pick up config changes, record a heartbeat while connected, and
+    once a day erase old authors. discord.py reconnects by itself after a
+    dropped connection; if that takes longer than bot_state.HEARTBEAT_TIMEOUT,
+    /health reports the bot as down.
     """
     was_connected = True
+    last_forget = None  # time.monotonic() of the last run; None = not yet
     while True:
         await asyncio.to_thread(watcher.check_reload)
+        now = time.monotonic()
+        if config.AUTHOR_RETENTION_DAYS > 0 and (
+            last_forget is None or now - last_forget >= FORGET_AUTHORS_EVERY
+        ):
+            last_forget = now
+            await asyncio.to_thread(forget_old_authors)
         connected = is_connected(client)
         if connected:
             bot_state.tick()
@@ -364,6 +389,8 @@ async def run_async(make_client=BotClient) -> None:
     log.info("Trigger words (%s match): %s", config.TRIGGER_MATCH, watcher.trigger_words)
     log.info("Reading message text for trigger words: %s",
              "yes" if config.READ_MESSAGE_CONTENT else "no (mentions, replies and DMs only)")
+    log.info("Authors kept in the reply history for: %s",
+             f"{config.AUTHOR_RETENTION_DAYS} days" if config.AUTHOR_RETENTION_DAYS > 0 else "ever")
     log.info("(Edit config via the Web UI — changes apply without restart)")
 
     first_pause = max(config.RETRY_PAUSE, 1)

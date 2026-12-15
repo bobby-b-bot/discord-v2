@@ -5,7 +5,7 @@ service in .github/workflows/ci.yml and are skipped otherwise.
 """
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -185,6 +185,45 @@ class TestRecentReplyCounts:
         assert db.recent_reply_counts(None, None, 24) == {
             "last_hour": 1, "author_recent": 0, "chat_last_hour": 0,
         }
+
+
+class TestForgetOldAuthors:
+    @staticmethod
+    def _rows(conn):
+        return conn.execute(
+            "SELECT message_key, author_id, author, chat_id, trigger, response "
+            "FROM replied_messages ORDER BY message_key"
+        ).fetchall()
+
+    def test_erases_only_the_author_of_old_replies(self, db_conn):
+        _insert_reply(db_conn, key="old", author_id=1, author="alice",
+                      replied_at="2020-01-01 00:00:00+00")
+        _insert_reply(db_conn, key="new", author_id=2, author="bob")
+        assert db.forget_old_authors(90) == 1
+        assert self._rows(db_conn) == [
+            {"message_key": "new", "author_id": 2, "author": "bob",
+             "chat_id": -100, "trigger": "help me", "response": "Here to help!"},
+            {"message_key": "old", "author_id": None, "author": None,     # the rest is kept
+             "chat_id": -100, "trigger": "help me", "response": "Here to help!"},
+        ]
+
+    def test_counts_only_rows_it_changes(self, db_conn):
+        _insert_reply(db_conn, author_id=1, replied_at="2020-01-01 00:00:00+00")
+        assert db.forget_old_authors(90) == 1
+        assert db.forget_old_authors(90) == 0   # already erased
+
+    def test_keeps_replies_within_the_period(self, db_conn):
+        _insert_reply(db_conn, author_id=1, replied_at=datetime.now(UTC) - timedelta(days=89))
+        assert db.forget_old_authors(90) == 0
+
+    def test_statistics_still_count_erased_replies(self, db_conn):
+        _insert_reply(db_conn, author_id=1, replied_at="2020-01-01 00:00:00+00")
+        _insert_reply(db_conn, author_id=2)
+        db.forget_old_authors(90)
+        overview = db.stats_overview()
+        assert overview["total_replies"] == 2
+        assert overview["unique_authors"] == 1
+        assert db.stats_top_authors() == [{"author": "@alice", "triggers": 1}]
 
 
 # ─────────────────────────────────────────────

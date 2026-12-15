@@ -391,6 +391,7 @@ class _Stop(Exception):
 def test_keep_alive_reloads_config_and_ticks_while_connected(monkeypatch, caplog):
     caplog.set_level(logging.INFO)
     monkeypatch.setattr(config, "DB_POLL_INTERVAL", 10)
+    monkeypatch.setattr(config, "AUTHOR_RETENTION_DAYS", 0)
     watcher = FakeWatcher()
     states = iter([True, False, False, True])
     sleep = AsyncMock(side_effect=[None, None, None, _Stop()])
@@ -403,6 +404,43 @@ def test_keep_alive_reloads_config_and_ticks_while_connected(monkeypatch, caplog
     assert caplog.text.count("Not connected to Discord") == 1   # logged once, not every loop
     assert "Connection to Discord is back" in caplog.text
     assert [c.args[0] for c in sleep.await_args_list] == [10, 10, 10, 10]
+
+
+class TestForgetOldAuthors:
+    def _run_keep_alive(self, monotonic_times):
+        """Run keep_alive for one loop per time in *monotonic_times*."""
+        sleep = AsyncMock(side_effect=[None] * (len(monotonic_times) - 1) + [_Stop()])
+        with patch.object(bot, "is_connected", return_value=True), \
+             patch.object(bot, "time", MagicMock(**{"monotonic.side_effect": monotonic_times})), \
+             patch("discordbot.bot.asyncio.sleep", sleep), \
+             patch.object(bot.bot_state, "tick"), pytest.raises(_Stop):
+            asyncio.run(bot.keep_alive(object(), FakeWatcher()))
+
+    def test_runs_at_start_and_then_once_a_day(self, monkeypatch, fake_db):
+        monkeypatch.setattr(config, "AUTHOR_RETENTION_DAYS", 90)
+        fake_db.forget_old_authors.return_value = 0
+        day = bot.FORGET_AUTHORS_EVERY
+        self._run_keep_alive([0, 10, day - 1, day, day + 10])
+        assert fake_db.forget_old_authors.call_count == 2   # at 0 and at one day
+        fake_db.forget_old_authors.assert_called_with(90)
+
+    def test_off_when_zero(self, monkeypatch, fake_db):
+        monkeypatch.setattr(config, "AUTHOR_RETENTION_DAYS", 0)
+        self._run_keep_alive([0, 10])
+        fake_db.forget_old_authors.assert_not_called()
+
+    def test_logs_what_it_erased(self, monkeypatch, fake_db, caplog):
+        caplog.set_level(logging.INFO)
+        monkeypatch.setattr(config, "AUTHOR_RETENTION_DAYS", 90)
+        fake_db.forget_old_authors.return_value = 3
+        bot.forget_old_authors()
+        assert "Erased the author of 3 replies older than 90 days" in caplog.text
+
+    def test_database_error_does_not_stop_the_loop(self, monkeypatch, fake_db, caplog):
+        monkeypatch.setattr(config, "AUTHOR_RETENTION_DAYS", 90)
+        fake_db.forget_old_authors.side_effect = OSError("connection lost")
+        self._run_keep_alive([0, 10])   # would raise OSError instead of _Stop if it escaped
+        assert "Could not erase old authors" in caplog.text
 
 
 # ─────────────────────────────────────────────

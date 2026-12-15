@@ -61,6 +61,9 @@ services:
       AUTHOR_COOLDOWN_HOURS:           ${AUTHOR_COOLDOWN_HOURS:-}
       MAX_REPLIES_PER_SERVER_PER_HOUR: ${MAX_REPLIES_PER_SERVER_PER_HOUR:-}
 
+      # Privacy: days to keep who sent each message the bot replied to (default 90; 0 = forever)
+      AUTHOR_RETENTION_DAYS: ${AUTHOR_RETENTION_DAYS:-}
+
       # Tuning and logging
       DB_POLL_INTERVAL: ${DB_POLL_INTERVAL:-}
       RETRY_PAUSE:      ${RETRY_PAUSE:-}

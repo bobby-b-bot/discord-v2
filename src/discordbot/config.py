@@ -106,6 +106,12 @@ MAX_REPLIES_PER_HOUR            = _int("MAX_REPLIES_PER_HOUR", 0)              #
 AUTHOR_COOLDOWN_HOURS           = _float("AUTHOR_COOLDOWN_HOURS", 0)           # off by default
 MAX_REPLIES_PER_SERVER_PER_HOUR = _int("MAX_REPLIES_PER_SERVER_PER_HOUR", 0)   # off by default
 
+# ── Privacy ──
+# After this many days, who sent a message the bot replied to (user ID and
+# username) is erased from the reply history; the rest stays for the
+# statistics. 0 keeps it forever.
+AUTHOR_RETENTION_DAYS = _int("AUTHOR_RETENTION_DAYS", 90)
+
 # ── Matching ──
 # substring: a trigger matches anywhere in the text ("cat" matches "Catnip")
 # word:      only whole words/phrases ("cat" does not match "Catnip")

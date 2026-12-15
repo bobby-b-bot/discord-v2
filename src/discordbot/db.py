@@ -15,8 +15,8 @@ Schema (auto-created on startup):
   chat_id     BIGINT           -- the server, or the DM channel
   chat_type   TEXT             -- 'server' | 'dm'
   chat_title  TEXT             -- server name; NULL for DMs
-  author_id   BIGINT           -- Discord user ID of the sender
-  author      TEXT             -- their username
+  author_id   BIGINT           -- Discord user ID of the sender (erased after AUTHOR_RETENTION_DAYS)
+  author      TEXT             -- their username (erased with author_id)
   source      TEXT             -- 'keyword' (trigger word) | 'mention' (addressed to the bot)
   trigger, response TEXT       -- trigger is NULL for mentions
   replied_at  TIMESTAMPTZ DEFAULT now()
@@ -250,6 +250,24 @@ def recent_reply_counts(
             },
         ).fetchone()
     return {k: int(row[k]) for k in ("last_hour", "author_recent", "chat_last_hour")}
+
+
+def forget_old_authors(days: int) -> int:
+    """
+    Erase who sent the messages replied to more than *days* days ago (user ID
+    and username), keeping the rest of each row for the statistics. Returns
+    how many rows were changed.
+    """
+    with _get_pool().connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE replied_messages SET author_id = NULL, author = NULL
+            WHERE replied_at < now() - make_interval(days => %s::int)
+              AND (author_id IS NOT NULL OR author IS NOT NULL)
+            """,
+            (days,),
+        )
+        return cur.rowcount
 
 
 # ─────────────────────────────────────────────

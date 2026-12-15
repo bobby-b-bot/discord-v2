@@ -89,6 +89,7 @@ All settings are environment variables. Only `DISCORD_BOT_TOKEN` and `POSTGRES_P
 | `MAX_REPLIES_PER_HOUR` | `0` (off) | Most replies per rolling hour, in total |
 | `AUTHOR_COOLDOWN_HOURS` | `0` (off) | Don't reply to the same user again within this many hours |
 | `MAX_REPLIES_PER_SERVER_PER_HOUR` | `0` (off) | Most replies per rolling hour in one server, so one busy server can't use them all |
+| `AUTHOR_RETENTION_DAYS` | `90` | After this many days, erase who sent each message the bot replied to (user ID and username). The rest stays for the statistics. `0` = keep forever. See [Privacy](#-privacy) |
 | `DB_POLL_INTERVAL` | `10` | Seconds between checks for config changes made in the control panel |
 | `RETRY_PAUSE` | `60` | Seconds to wait after a failed start (bad token, intent not allowed, no network). The wait doubles after each failure, up to 15 minutes |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
@@ -104,6 +105,21 @@ In the control panel's **Blocked Users** box, enter a username (with or without 
 ### Responses and formatting
 
 Responses can use Discord's formatting: `[text](link)`, `**bold**`, `*italic*`. Discord messages are limited to 2,000 characters.
+
+---
+
+## 🔒 Privacy
+
+The bot reads messages only to look for its keywords and never stores their text. For each reply it stores the message ID, the server (or DM), the user's ID and username, the keyword and the quote it sent, and the time. Once a day it erases the user ID and username from replies older than `AUTHOR_RETENTION_DAYS` (90 days by default), so the statistics keep working without keeping who said what.
+
+The public bot's [Privacy Policy](PRIVACY.md) and [Terms of Service](TERMS.md) are in this repo. Running your own copy? Then you are the one storing this data: write your own, or at least change the contact details in them.
+
+To remove one user's replies from the history straight away, e.g. after a deletion request (`<user-id>` is their Discord user ID):
+
+```bash
+docker compose exec db psql -U bot_user -d discord_bot \
+  -c "DELETE FROM replied_messages WHERE author_id = <user-id>;"
+```
 
 ---
 
