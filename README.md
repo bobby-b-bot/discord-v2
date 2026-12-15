@@ -66,6 +66,16 @@ docker compose up -d     # restart the bot on it
 
 To go back, set `BOT_VERSION` to the previous release and run the same two commands. Changed the code yourself? `docker compose up -d --build` builds it from this folder instead.
 
+### Changing the database password
+
+Postgres reads `POSTGRES_PASSWORD` only when it first creates the database, so changing the variable alone locks the bot out. Change it inside Postgres first:
+
+```bash
+docker compose exec db psql -U bot_user -d discord_bot -c '\password bot_user'   # asks for the new one twice
+```
+
+Then set `POSTGRES_PASSWORD` to the same value (in `.env` or Dockhand / Portainer) and run `docker compose up -d`. A long random password made of letters and digits, e.g. from `openssl rand -hex 24`, is easiest to copy around.
+
 ### Running it next to the other bots
 
 The control panel is on port **5002** of the host (5000 inside the container), so it doesn't clash with the Reddit (5000) and Telegram (5001) bots. To use another port, set `WEB_UI_PORT` (in `.env` or your deployment tool's environment settings), e.g. `WEB_UI_PORT=5004`. `docker-compose.yml` stays unchanged, so updates never conflict with it.
@@ -79,8 +89,9 @@ All settings are environment variables. Only `DISCORD_BOT_TOKEN` and `POSTGRES_P
 | Variable | Default | Description |
 |---|---|---|
 | `DISCORD_BOT_TOKEN` | — | Bot token from the Developer Portal (**required**) |
-| `POSTGRES_PASSWORD` | — | Password for the bundled Postgres (**required** with Docker) |
+| `POSTGRES_PASSWORD` | — | Password for the bundled Postgres (**required** with Docker). Any characters work. To change it later, see [Changing the database password](#changing-the-database-password) |
 | `DATABASE_URL` | built by Compose | Postgres connection string; set it yourself only without Docker |
+| `DATABASE_PASSWORD` | set by Compose | Password for `DATABASE_URL`, given separately so any characters work (in the URL, `%` `@` `/` `:` `#` would break it) |
 | `WEB_UI_USERNAME` | `admin` | Control panel login |
 | `WEB_UI_PASSWORD` | _(empty)_ | Control panel password. Empty = the panel only listens inside the container, so it's unreachable |
 | `READ_MESSAGE_CONTENT` | `true` | Read every message for keywords (needs the Message Content intent). `false` = answer only mentions, replies and DMs |

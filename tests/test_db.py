@@ -20,6 +20,21 @@ class TestInit:
             db.init()
 
 
+class TestConnectKwargs:
+    def test_password_passed_separately(self, monkeypatch):
+        # Characters that would break a URL, or be read as escapes in one
+        monkeypatch.setenv("DATABASE_PASSWORD", "p%zz@/:#$word")
+        assert db._connect_kwargs()["password"] == "p%zz@/:#$word"
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_unset_leaves_the_url_password(self, monkeypatch, value):
+        if value is None:
+            monkeypatch.delenv("DATABASE_PASSWORD", raising=False)
+        else:
+            monkeypatch.setenv("DATABASE_PASSWORD", value)   # Compose's unset ${VAR}
+        assert "password" not in db._connect_kwargs()
+
+
 def test_save_reply_rejects_unknown_source():
     # Checked before the DB is touched
     with pytest.raises(ValueError, match="source must be one of"):

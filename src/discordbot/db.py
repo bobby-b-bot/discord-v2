@@ -81,13 +81,27 @@ def init() -> None:
         )
 
     log.info("Connecting to Postgres…")
-    _pool = ConnectionPool(dsn, min_size=1, max_size=5, kwargs={"row_factory": dict_row}, open=True)
+    _pool = ConnectionPool(dsn, min_size=1, max_size=5, kwargs=_connect_kwargs(), open=True)
 
     with _pool.connection() as conn:
         conn.execute(_DDL)
         _seed_defaults(conn)
 
     log.info("Database ready.")
+
+
+def _connect_kwargs() -> dict:
+    """
+    Settings for each connection. DATABASE_PASSWORD, when set, is passed on its
+    own instead of inside DATABASE_URL (and wins over a password there): in a
+    URL, characters such as % @ / : # would break it, and the error would show
+    part of the password in the logs. Docker Compose sets it from POSTGRES_PASSWORD.
+    """
+    kwargs = {"row_factory": dict_row}
+    password = os.environ.get("DATABASE_PASSWORD", "")
+    if password:
+        kwargs["password"] = password
+    return kwargs
 
 
 def _seed_defaults(conn) -> None:

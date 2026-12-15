@@ -38,8 +38,10 @@ services:
       # Change to "127.0.0.1:${WEB_UI_PORT:-5002}:5000" to keep it off your network entirely.
       - "${WEB_UI_PORT:-5002}:5000"
     environment:
-      # Points at the db service above
-      DATABASE_URL: postgresql://bot_user:${POSTGRES_PASSWORD}@db:5432/discord_bot
+      # Points at the db service above. The password goes separately, so any
+      # characters in it work (in the URL, % @ / : # would break it).
+      DATABASE_URL:      postgresql://bot_user@db:5432/discord_bot
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
 
       # Discord bot token from the Developer Portal (required)
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?DISCORD_BOT_TOKEN is required}

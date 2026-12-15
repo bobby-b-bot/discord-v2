@@ -8,6 +8,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from discordbot import db, defaults
 
@@ -52,6 +53,18 @@ class TestInit:
             triggers, responses, blocked = db.load_bot_data()
             assert triggers == defaults.load()["config"]["trigger_words"]
             assert blocked == []
+        finally:
+            db._pool.close()
+
+    def test_init_with_password_outside_the_url(self, patched_db_pool, monkeypatch):
+        # As Docker Compose runs it: DATABASE_URL without the password, DATABASE_PASSWORD with it
+        params = conninfo_to_dict(patched_db_pool.conninfo)
+        password = params.pop("password", "")
+        monkeypatch.setenv("DATABASE_URL", make_conninfo(**params))
+        monkeypatch.setenv("DATABASE_PASSWORD", password)
+        db.init()
+        try:
+            db.ping()
         finally:
             db._pool.close()
 
