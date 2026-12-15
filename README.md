@@ -1,6 +1,6 @@
 # 👑 Bobby B Bot — Discord version
 
-[![ko-fi](https://www.ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/L3L814HD5)
+[![CI](https://github.com/bobby-b-bot/discord-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/bobby-b-bot/discord-v2/actions/workflows/ci.yml) [![ko-fi](https://www.ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/L3L814HD5)
 
 The Discord version of Bobby B Bot: write one of its keywords in a server the bot is in, mention it, reply to one of its messages or send it a DM, and it replies with a random quote. Add it to your server via [this link](https://bit.ly/2C0kogN).
 
