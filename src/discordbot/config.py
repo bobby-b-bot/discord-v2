@@ -1,8 +1,8 @@
 """
 Static settings, read once from the environment (and .env if present).
 
-Bot behaviour that is edited at runtime (subreddits, triggers, responses,
-blocked users) lives in Postgres instead — see redditbot.watcher.
+Bot behaviour that is edited at runtime (trigger words, responses, blocked
+users) lives in Postgres instead — see discordbot.watcher.
 """
 
 import functools
@@ -90,37 +90,36 @@ def _timezone(name: str, default: str) -> str:
     return canonical
 
 
-# ── Reddit API credentials (required) ──
-REDDIT_CLIENT_ID     = get("REDDIT_CLIENT_ID")
-REDDIT_CLIENT_SECRET = get("REDDIT_CLIENT_SECRET")
-REDDIT_USERNAME      = get("REDDIT_USERNAME")
-REDDIT_PASSWORD      = os.environ.get("REDDIT_PASSWORD", "")  # not stripped: may contain spaces
-REDDIT_USER_AGENT    = get("REDDIT_USER_AGENT") or (
-    f"python:reddit-trigger-bot:v1.0 (by /u/{REDDIT_USERNAME or 'unknown'})"
-)
+# ── Discord bot token (required) ──
+# From the Developer Portal (your application → Bot). Treat it like a
+# password: anyone with it controls the bot.
+DISCORD_BOT_TOKEN = get("DISCORD_BOT_TOKEN")
 
-_REQUIRED = ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USERNAME", "REDDIT_PASSWORD")
+_REQUIRED = ("DISCORD_BOT_TOKEN",)
 
 # ── Behaviour ──
-STREAM_PAUSE_ON_ERROR = _int("STREAM_PAUSE_ON_ERROR", 60)  # seconds to wait after an API error
-STREAM_IDLE_SLEEP     = _float("STREAM_IDLE_SLEEP", 5)     # seconds to wait after an empty poll
-DB_POLL_INTERVAL      = _float("DB_POLL_INTERVAL", 10)     # seconds between config polls
+RETRY_PAUSE      = _int("RETRY_PAUSE", 60)         # first wait (s) after a failed start; doubles up to 15 min
+DB_POLL_INTERVAL = _float("DB_POLL_INTERVAL", 10)  # seconds between config change checks
 
 # ── Rate limits (0 disables a limit) ──
-MAX_REPLIES_PER_HOUR       = _int("MAX_REPLIES_PER_HOUR", 0)     # off by default
-AUTHOR_COOLDOWN_HOURS      = _float("AUTHOR_COOLDOWN_HOURS", 0)   # off by default
-MAX_REPLIES_PER_SUBMISSION = _int("MAX_REPLIES_PER_SUBMISSION", 0)   # off by default
+MAX_REPLIES_PER_HOUR            = _int("MAX_REPLIES_PER_HOUR", 0)              # off by default
+AUTHOR_COOLDOWN_HOURS           = _float("AUTHOR_COOLDOWN_HOURS", 0)           # off by default
+MAX_REPLIES_PER_SERVER_PER_HOUR = _int("MAX_REPLIES_PER_SERVER_PER_HOUR", 0)   # off by default
 
 # ── Matching ──
 # substring: a trigger matches anywhere in the text ("cat" matches "Catnip")
 # word:      only whole words/phrases ("cat" does not match "Catnip")
 TRIGGER_MATCH = _choice("TRIGGER_MATCH", "substring", {"substring", "word"})
 
-# Reply when someone tags the bot (u/<REDDIT_USERNAME>) anywhere on Reddit
+# Reply without a trigger word when the message is meant for the bot: it
+# @mentions the bot, replies to one of the bot's messages, or is a DM.
 REPLY_TO_MENTIONS = _bool("REPLY_TO_MENTIONS", True)
 
-# Accounts the bot never replies to, in addition to the blocklist in the DB
-IGNORED_AUTHORS = {"automoderator"}
+# Read the text of every message, to find trigger words. Needs the privileged
+# Message Content intent, turned on in the Developer Portal (for bots in 100+
+# servers, Discord must approve it first). With false, the bot still sees the
+# text of messages that mention it and of DMs, so it only answers those.
+READ_MESSAGE_CONTENT = _bool("READ_MESSAGE_CONTENT", True)
 
 # ── Web UI ──
 WEB_UI_PORT = _int("WEB_UI_PORT", 5000)
@@ -138,11 +137,11 @@ TIMEZONE = _timezone("TIMEZONE", "UTC")
 
 # ── Web UI branding (all optional) ──
 BRAND_DEFAULTS = {
-    "name":         "Reddit Bot",
-    "tagline":      "Edit subreddits, triggers and responses live — the bot picks up changes within seconds.",
+    "name":         "Discord Bot",
+    "tagline":      "Edit triggers and responses live — the bot picks up changes within seconds.",
     "icon":         "🤖",
     "logo_url":     "",
-    "accent_color": "#ff4500",
+    "accent_color": "#5865f2",
 }
 _BRAND_MAX_LEN = {"name": 60, "tagline": 200, "icon": 16, "logo_url": 2048}
 _HEX_COLOR_RE  = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
@@ -158,7 +157,7 @@ def _check_brand(key: str, value: str, source: str) -> str | None:
         log.warning("%s is longer than %d characters — ignoring it.", source, _BRAND_MAX_LEN[key])
         return None
     if key == "accent_color" and not _HEX_COLOR_RE.match(value):
-        log.warning("%s=%r is not a hex colour like #ff4500 — ignoring it.", source, value)
+        log.warning("%s=%r is not a hex colour like #5865f2 — ignoring it.", source, value)
         return None
     if key == "logo_url" and not _LOGO_URL_RE.match(value):
         log.warning("%s must be an http(s):// URL — ignoring it.", source)
@@ -192,6 +191,7 @@ def branding(
                 result[key] = checked
     return result
 
+
 def missing_credentials() -> list[str]:
-    """Names of required Reddit credential variables that are not set."""
+    """Names of required credential variables that are not set."""
     return [name for name in _REQUIRED if not globals()[name]]

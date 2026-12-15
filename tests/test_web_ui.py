@@ -10,10 +10,9 @@ import json
 
 import pytest
 
-from redditbot import bot_state, config, db, web_ui
+from discordbot import bot_state, config, db, web_ui
 
 VALID_PAYLOAD = {
-    "subreddits":    ["learnpython", "Python"],
     "trigger_words": ["help me", "how do I"],
     "responses":     ["Here to help!", "Great question!"],
 }
@@ -30,11 +29,17 @@ def _raise(exc):
     return fn
 
 
+def save(key, chat_id=-100, **kw):
+    """db.save_reply with server defaults."""
+    kw.setdefault("chat_type", "server")
+    db.save_reply(key, chat_id=chat_id, **kw)
+
+
 @pytest.fixture
 def stub_db(monkeypatch):
     """Make the DB calls the routes use succeed without a database."""
     monkeypatch.setattr(db, "ping", lambda: None)
-    monkeypatch.setattr(db, "load_bot_data", lambda: (["python"], ["help me"], ["Sure!"], []))
+    monkeypatch.setattr(db, "load_bot_data", lambda: (["help me"], ["Sure!"], []))
     saved = {}
     monkeypatch.setattr(db, "save_bot_data", lambda **kw: saved.update(kw))
     return saved
@@ -57,8 +62,8 @@ class TestHealth:
         data = resp.get_json()
         assert data["status"] == "ok"
         assert data["checks"]["database"] == {"ok": True}
-        assert data["checks"]["bot_stream"]["ok"] is True
-        assert data["checks"]["bot_stream"]["last_heartbeat_seconds_ago"] is not None
+        assert data["checks"]["discord"]["ok"] is True
+        assert data["checks"]["discord"]["last_heartbeat_seconds_ago"] is not None
 
     def test_stale_heartbeat_is_503(self, app_client, stub_db, monkeypatch):
         monkeypatch.setattr(bot_state, "_last_heartbeat", 0.0)
@@ -67,9 +72,9 @@ class TestHealth:
         assert resp.status_code == 503
         data = resp.get_json()
         assert data["status"] == "degraded"
-        assert data["checks"]["bot_stream"]["stale"] is True
+        assert data["checks"]["discord"]["stale"] is True
 
-    def test_never_started_is_503(self, app_client, stub_db, monkeypatch):
+    def test_never_connected_is_503(self, app_client, stub_db, monkeypatch):
         monkeypatch.setattr(bot_state, "_last_heartbeat", None)
         assert app_client.get("/health").status_code == 503
 
@@ -92,7 +97,7 @@ class TestHealth:
 def test_index_returns_html(app_client):
     resp = app_client.get("/")
     assert resp.status_code == 200
-    assert b"Reddit Bot" in resp.data
+    assert b"Discord Bot" in resp.data
 
 
 def test_index_passes_default_timezone_to_page(app_client, monkeypatch):
@@ -111,9 +116,9 @@ class TestBrandingPage:
         for var in ("BRAND_NAME", "BRAND_TAGLINE", "BRAND_ICON", "BRAND_LOGO_URL", "BRAND_ACCENT_COLOR"):
             monkeypatch.delenv(var, raising=False)
         html = app_client.get("/").get_data(as_text=True)
-        assert "<title>Reddit Bot — Control Panel</title>" in html
-        assert "🤖 Reddit Bot <span>Control Panel</span>" in html
-        assert "--brand-accent: #ff4500;" in html
+        assert "<title>Discord Bot — Control Panel</title>" in html
+        assert "🤖 Discord Bot <span>Control Panel</span>" in html
+        assert "--brand-accent: #5865f2;" in html
         assert "brand-logo" not in html.split("<body>")[1]
         assert 'rel="icon"' not in html
 
@@ -127,7 +132,7 @@ class TestBrandingPage:
         assert "🦉 HelperBot <span>Control Panel</span>" in html
         assert "<p>Here to help</p>" in html
         assert "--brand-accent: #1e90ff;" in html
-        assert "Reddit Bot" not in html
+        assert "Discord Bot" not in html
 
     def test_logo_replaces_icon_and_sets_favicon(self, app_client, monkeypatch):
         html = self._page(app_client, monkeypatch, BRAND_LOGO_URL="https://example.com/logo.png")
@@ -163,7 +168,7 @@ class TestBrandingPage:
 # ─────────────────────────────────────────────
 class TestSaveDataRequests:
     def test_requires_json_content_type(self, app_client, stub_db):
-        resp = app_client.post("/api/data", data="subreddits=x", content_type="text/plain")
+        resp = app_client.post("/api/data", data="trigger_words=x", content_type="text/plain")
         assert resp.status_code == 415
 
     def test_invalid_json_returns_400(self, app_client, stub_db):
@@ -181,17 +186,15 @@ class TestSaveDataRequests:
 
     def test_cleans_values(self, app_client, stub_db):
         payload = {
-            "subreddits":    ["  r/learnpython  ", "learnpython", "Python"],
-            "trigger_words": [" help me "],
+            "trigger_words": [" help me ", "help me"],
             "responses":     [" Hi! "],
-            "blocked_users": ["u/spambot", " troll99 "],
+            "blocked_users": ["@spambot", " troll99 ", "123456"],
         }
         assert app_client.post("/api/data", json=payload).status_code == 200
         assert stub_db == {
-            "subreddits":    ["learnpython", "Python"],
             "trigger_words": ["help me"],
             "responses":     ["Hi!"],
-            "blocked_users": ["spambot", "troll99"],
+            "blocked_users": ["spambot", "troll99", "123456"],
         }
 
     def test_message_mentions_poll_interval(self, app_client, stub_db, monkeypatch):
@@ -208,9 +211,9 @@ class TestSaveDataRequests:
         assert stub_db == {}
 
     def test_full_size_config_fits(self, app_client, stub_db):
-        """500 responses at the 10,000-character maximum must still be accepted."""
+        """500 responses at the 2,000-character maximum must still be accepted."""
         payload = {**VALID_PAYLOAD,
-                   "responses": [f"{i:04d}" + "x" * 9_996 for i in range(500)]}
+                   "responses": [f"{i:04d}" + "x" * 1_996 for i in range(500)]}
         assert app_client.post("/api/data", json=payload).status_code == 200
         assert len(stub_db["responses"]) == 500
 
@@ -243,12 +246,15 @@ class TestSaveDataRequests:
 # ─────────────────────────────────────────────
 #  GET /api/stats — parameters (no DB)
 # ─────────────────────────────────────────────
+NO_TZ_QUERIES = ("stats_overview", "stats_by_chat", "stats_by_source", "stats_by_trigger",
+                 "stats_top_authors")
+
+
 class TestStatsParams:
     @pytest.fixture
     def days_seen(self, monkeypatch):
         seen = []
-        for name in ("stats_overview", "stats_by_subreddit", "stats_by_source", "stats_by_trigger",
-                     "stats_by_hour", "stats_by_day_of_week", "stats_top_authors"):
+        for name in (*NO_TZ_QUERIES, "stats_by_hour", "stats_by_day_of_week"):
             monkeypatch.setattr(db, name, lambda *a, **kw: [])
         monkeypatch.setattr(db, "stats_over_time", lambda days, tz: seen.append(days) or [])
         return seen
@@ -257,8 +263,7 @@ class TestStatsParams:
     def zones_seen(self, monkeypatch):
         """The timezone each query that groups by day or hour was given."""
         seen = {}
-        for name in ("stats_overview", "stats_by_subreddit", "stats_by_source", "stats_by_trigger",
-                     "stats_top_authors"):
+        for name in NO_TZ_QUERIES:
             monkeypatch.setattr(db, name, lambda *a, **kw: [])
         monkeypatch.setattr(db, "stats_by_hour", lambda tz: seen.update(hour=tz) or [])
         monkeypatch.setattr(db, "stats_by_day_of_week", lambda tz: seen.update(dow=tz) or [])
@@ -368,25 +373,26 @@ class TestValidate:
     def test_valid_returns_none(self):
         assert web_ui._validate(VALID_PAYLOAD) is None
 
-    def test_valid_with_prefixes_and_blocklist(self):
-        payload = {**VALID_PAYLOAD, "subreddits": ["r/learnpython"], "blocked_users": ["u/spam-bot_1"]}
-        assert web_ui._validate(payload) is None
+    @pytest.mark.parametrize("blocked", [["@spam_bot1"], ["spambot"], ["123456789012345678"], ["first.last"], ["ab"]])
+    def test_valid_blocklist(self, blocked):
+        assert web_ui._validate({**VALID_PAYLOAD, "blocked_users": blocked}) is None
 
     def test_missing_key(self):
-        assert web_ui._validate({"subreddits": ["a1"], "trigger_words": ["b"]}) is not None
+        assert web_ui._validate({"trigger_words": ["b"]}) is not None
 
     @pytest.mark.parametrize("change", [
         {"responses": []},
-        {"subreddits": "python"},
+        {"trigger_words": "help me"},
         {"trigger_words": [""]},
         {"trigger_words": ["   "]},
-        {"subreddits": [123]},
-        {"subreddits": ["not a subreddit"]},
-        {"subreddits": ["x" * 22]},
+        {"trigger_words": [123]},
         {"blocked_users": "spambot"},
         {"blocked_users": ["  "]},
         {"blocked_users": ["bad name!"]},
-        {"responses": ["x" * 10_001]},
+        {"blocked_users": ["spam-bot"]},   # Discord usernames have no hyphens
+        {"blocked_users": ["a"]},          # too short
+        {"blocked_users": ["x" * 33]},     # too long
+        {"responses": ["x" * 2_001]},
         {"trigger_words": ["x" * 101]},
         {"trigger_words": ["t"] * 501},
     ])
@@ -407,10 +413,9 @@ class TestValidate:
 # ─────────────────────────────────────────────
 class TestWithDatabase:
     def test_save_then_load(self, client):
-        payload = {**VALID_PAYLOAD, "blocked_users": ["spambot", "troll99"]}
+        payload = {**VALID_PAYLOAD, "blocked_users": ["spambot", "123456"]}
         assert client.post("/api/data", json=payload).status_code == 200
-        data = client.get("/api/data").get_json()
-        assert data == payload
+        assert client.get("/api/data").get_json() == payload
 
     def test_blocked_users_default_empty(self, client):
         client.post("/api/data", json=VALID_PAYLOAD)
@@ -418,10 +423,8 @@ class TestWithDatabase:
 
     def test_overwrites_previous_config(self, client):
         client.post("/api/data", json=VALID_PAYLOAD)
-        client.post("/api/data", json={
-            "subreddits": ["worldnews"], "trigger_words": ["breaking"], "responses": ["Thanks!"],
-        })
-        assert client.get("/api/data").get_json()["subreddits"] == ["worldnews"]
+        client.post("/api/data", json={"trigger_words": ["breaking"], "responses": ["Thanks!"]})
+        assert client.get("/api/data").get_json()["trigger_words"] == ["breaking"]
 
     def test_health_uses_real_db(self, client):
         bot_state.tick()
@@ -429,21 +432,21 @@ class TestWithDatabase:
 
     def test_stats_empty(self, client):
         data = client.get("/api/stats").get_json()
-        assert {"overview", "by_subreddit", "by_source", "by_trigger", "by_hour",
+        assert {"overview", "by_chat", "by_source", "by_trigger", "by_hour",
                 "by_dow", "over_time", "top_authors"} <= data.keys()
         assert data["overview"]["total_replies"] == 0
         assert len(data["by_hour"]) == 24
         assert len(data["by_dow"]) == 7
-        assert data["by_subreddit"] == [] and data["top_authors"] == []
+        assert data["by_chat"] == [] and data["top_authors"] == []
         assert [r["replies"] for r in data["by_source"]] == [0, 0]
 
     def test_stats_reflect_saved_replies(self, client):
-        db.save_replied_id("test1", subreddit="python", trigger="help me", author="alice")
+        save("-100:1", chat_title="Westeros fans", author_id=1, author="@alice", trigger="help me")
         data = client.get("/api/stats?days=7").get_json()
         assert data["overview"]["total_replies"] == 1
-        assert data["by_subreddit"][0]["subreddit"] == "python"
+        assert data["by_chat"][0]["chat"] == "Westeros fans"
         assert data["by_trigger"][0]["trigger"] == "help me"
-        assert data["top_authors"][0]["author"] == "alice"
+        assert data["top_authors"][0]["author"] == "@alice"
         assert data["over_time"][-1]["replies"] == 1
 
     def test_stats_in_another_timezone(self, client):
@@ -452,8 +455,8 @@ class TestWithDatabase:
         assert len(data["over_time"]) == 7 and len(data["by_hour"]) == 24
 
     def test_stats_split_keyword_and_mention(self, client):
-        db.save_replied_id("k1", subreddit="python", trigger="help me", author="alice")
-        db.save_replied_id("m1", subreddit="pics", author="bob", source="mention")
+        save("-100:1", author_id=1, author="@alice", trigger="help me")
+        save("-100:2", author_id=2, author="Bob", source="mention")
         data = client.get("/api/stats").get_json()
         assert data["overview"]["keyword_replies"] == 1
         assert data["overview"]["mention_replies"] == 1

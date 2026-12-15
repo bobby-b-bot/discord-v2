@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from redditbot import config
-from redditbot.config import BRAND_DEFAULTS, branding
+from discordbot import config
+from discordbot.config import BRAND_DEFAULTS, branding
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -103,7 +103,7 @@ class TestComposeWiring:
 
     def _variables_read_by_app(self) -> set[str]:
         names = set()
-        for path in (ROOT / "src" / "redditbot").glob("*.py"):
+        for path in (ROOT / "src" / "discordbot").glob("*.py"):
             source = path.read_text(encoding="utf-8")
             names |= set(re.findall(
                 r'(?:\bget|_int|_float|_bool|_choice|_timezone|environ\.get)\("([A-Z][A-Z0-9_]+)"', source,
@@ -118,7 +118,7 @@ class TestComposeWiring:
 
     def test_finds_variables(self):
         # Guard against the regexes silently matching nothing
-        assert {"REDDIT_CLIENT_ID", "WEB_UI_PASSWORD", "MAX_REPLIES_PER_HOUR", "BRAND_NAME",
+        assert {"DISCORD_BOT_TOKEN", "WEB_UI_PASSWORD", "MAX_REPLIES_PER_HOUR", "BRAND_NAME",
                 "TRIGGER_MATCH", "REPLY_TO_MENTIONS", "TIMEZONE"} <= self._variables_read_by_app()
 
     def test_every_variable_is_passed_to_the_container(self):
@@ -132,10 +132,12 @@ class TestComposeWiring:
 
 class TestMissingCredentials:
     def test_lists_unset(self, monkeypatch):
-        for name in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USERNAME", "REDDIT_PASSWORD"):
-            monkeypatch.setattr(config, name, "x")
-        monkeypatch.setattr(config, "REDDIT_CLIENT_SECRET", "")
-        assert config.missing_credentials() == ["REDDIT_CLIENT_SECRET"]
+        monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "")
+        assert config.missing_credentials() == ["DISCORD_BOT_TOKEN"]
+
+    def test_none_missing(self, monkeypatch):
+        monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "123:abc")
+        assert config.missing_credentials() == []
 
 
 class TestBranding:
@@ -145,14 +147,14 @@ class TestBranding:
     def test_custom_values(self):
         env = {
             "BRAND_NAME": "HelperBot",
-            "BRAND_TAGLINE": "Helping r/learnpython since 2026",
+            "BRAND_TAGLINE": "Helping since 2026",
             "BRAND_ICON": "🦉",
             "BRAND_LOGO_URL": "https://example.com/logo.png",
             "BRAND_ACCENT_COLOR": "#1E90FF",
         }
         assert branding(env) == {
             "name": "HelperBot",
-            "tagline": "Helping r/learnpython since 2026",
+            "tagline": "Helping since 2026",
             "icon": "🦉",
             "logo_url": "https://example.com/logo.png",
             "accent_color": "#1E90FF",
@@ -182,7 +184,7 @@ class TestBranding:
         "#fff; } body { display:none", "#fff</style><script>alert(1)</script>",
     ])
     def test_invalid_color_falls_back(self, color, caplog):
-        assert branding({"BRAND_ACCENT_COLOR": color})["accent_color"] == "#ff4500"
+        assert branding({"BRAND_ACCENT_COLOR": color})["accent_color"] == "#5865f2"
         assert "BRAND_ACCENT_COLOR" in caplog.text
 
     @pytest.mark.parametrize("url", [

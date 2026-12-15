@@ -1,9 +1,9 @@
 """
-redditbot.__main__
-──────────────────
+discordbot.__main__
+───────────────────
 Package entry point. Invoked by:
-  python -m redditbot
-  reddit-bot          (if installed via pip / pyproject.toml scripts)
+  python -m discordbot
+  discord-bot        (if installed via pip / pyproject.toml scripts)
   python main.py      (repo root convenience wrapper)
 
 Bot runs in the main thread; Web UI runs in a background daemon thread.
@@ -16,9 +16,9 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from redditbot import bot, config, db, defaults, web_ui
+from discordbot import bot, config, db, defaults, web_ui
 
-log = logging.getLogger("redditbot")
+log = logging.getLogger("discordbot")
 
 
 class ZoneFormatter(logging.Formatter):
@@ -65,14 +65,14 @@ def main() -> None:
         log.error("%s", err)
         sys.exit(1)
 
-    # ── Initialise Postgres (creates/migrates tables, seeds defaults) ──
+    # ── Initialise Postgres (creates tables, seeds defaults) ──
     db.init()
 
     # ── Start web UI in a background daemon thread ──
     threading.Thread(target=web_ui.start, name="WebUI", daemon=True).start()
 
     # ── Run the bot in the main thread (blocking) ──
-    log.info("🤖 Starting Reddit bot...")
+    log.info("🤖 Starting Discord bot...")
     bot.run()
 
 

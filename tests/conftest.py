@@ -14,16 +14,15 @@ import pytest
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-from redditbot import db as redditbot_db
+from discordbot import db as discordbot_db
 
 # ─────────────────────────────────────────────
 #  Defaults file
 # ─────────────────────────────────────────────
-# Tests use this neutral file instead of the packaged defaults.json, so a bot
-# built on the template can change its defaults.json without breaking tests.
-# test_defaults.py checks the packaged file itself.
+# Tests use this neutral file instead of the packaged defaults.json, so the
+# quotes can change without breaking tests. test_defaults.py checks the
+# packaged file itself.
 TEST_DEFAULTS = {
-    "subreddits":    ["test"],
     "trigger_words": ["help me", "anyone know", "how do I", "confused about"],
     "responses":     ["Test response one", "Test response two"],
     "blocked_users": [],
@@ -64,7 +63,7 @@ def db_pool():
         pool.close()
         pytest.fail(
             "DATABASE_URL is set but Postgres is not reachable — is the test database "
-            "running? (e.g. `docker start reddit-bot-test`)"
+            "running? (e.g. `docker start discord-bot-test`)"
         )
     yield pool
     pool.close()
@@ -72,14 +71,14 @@ def db_pool():
 
 def _reset_tables(pool) -> None:
     with pool.connection() as conn:
-        conn.execute(redditbot_db._DDL)
-        conn.execute("TRUNCATE TABLE replied_comments, bot_config")
+        conn.execute(discordbot_db._DDL)
+        conn.execute("TRUNCATE TABLE replied_messages, bot_config")
 
 
 @pytest.fixture
 def patched_db_pool(db_pool, monkeypatch):
-    """Point redditbot.db at the test pool (no db.init()), with empty tables."""
-    monkeypatch.setattr(redditbot_db, "_pool", db_pool)
+    """Point discordbot.db at the test pool (no db.init()), with empty tables."""
+    monkeypatch.setattr(discordbot_db, "_pool", db_pool)
     _reset_tables(db_pool)
     yield db_pool
 
@@ -97,7 +96,7 @@ def db_conn(patched_db_pool):
 @pytest.fixture
 def flask_app(monkeypatch):
     """The Flask app in test mode, with auth disabled unless a test enables it."""
-    from redditbot import web_ui
+    from discordbot import web_ui
     monkeypatch.setattr(web_ui, "_UI_USERNAME", "admin")
     monkeypatch.setattr(web_ui, "_UI_PASSWORD", "")
     web_ui.app.config["TESTING"] = True

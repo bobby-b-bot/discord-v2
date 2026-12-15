@@ -3,14 +3,13 @@ First-run defaults: the bot config written to an empty database, plus
 optional Web UI branding.
 
 They come from defaults.json in this package, or from the file named by
-BOT_DEFAULTS_FILE. A bot built on this template customizes itself by
-shipping its own defaults.json, without touching the code.
+BOT_DEFAULTS_FILE.
 
 The file is a JSON object:
-  subreddits, trigger_words, responses   non-empty lists of strings
-  blocked_users                          list of strings (optional)
-  branding                               object with any of name, tagline,
-                                         icon, logo_url, accent_color (optional)
+  trigger_words, responses   non-empty lists of strings
+  blocked_users              list of strings (optional)
+  branding                   object with any of name, tagline, icon,
+                             logo_url, accent_color (optional)
 
 The lists follow the same rules as a save from the Web UI. An invalid file
 stops the bot at startup with a message naming the file and the problem.
@@ -19,8 +18,8 @@ stops the bot at startup with a message naming the file and the problem.
 import json
 from pathlib import Path
 
-from redditbot import config
-from redditbot.validation import clean_config, validate_config
+from discordbot import config
+from discordbot.validation import clean_config, validate_config
 
 PACKAGED_FILE = Path(__file__).with_name("defaults.json")
 
@@ -34,7 +33,7 @@ def path() -> Path:
 def load(file: Path | None = None) -> dict:
     """
     Read and validate the defaults file. Returns
-    {"config": {subreddits, trigger_words, responses, blocked_users}, "branding": {...}}.
+    {"config": {trigger_words, responses, blocked_users}, "branding": {...}}.
     Raises ValueError if the file is missing, not JSON or invalid.
     """
     file = file or path()

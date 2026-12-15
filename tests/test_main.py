@@ -5,14 +5,13 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from redditbot import __main__ as entry
-from redditbot import config
+from discordbot import __main__ as entry
+from discordbot import config
 
 
 @pytest.fixture
 def creds(monkeypatch):
-    for name in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USERNAME", "REDDIT_PASSWORD"):
-        monkeypatch.setattr(config, name, "x")
+    monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "123:abc")
 
 
 @pytest.fixture
@@ -27,23 +26,23 @@ def parts():
 
 
 class TestMain:
-    def test_exits_when_credentials_missing(self, parts, monkeypatch, caplog):
-        monkeypatch.setattr(config, "REDDIT_PASSWORD", "")
+    def test_exits_when_token_missing(self, parts, monkeypatch, caplog):
+        monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "")
         with pytest.raises(SystemExit) as exc:
             entry.main()
         assert exc.value.code == 1
-        assert "REDDIT_PASSWORD" in caplog.text
+        assert "DISCORD_BOT_TOKEN" in caplog.text
         parts.db_init.assert_not_called()
         parts.bot_run.assert_not_called()
 
     def test_exits_when_defaults_file_invalid(self, parts, creds, monkeypatch, tmp_path, caplog):
         bad = tmp_path / "defaults.json"
-        bad.write_text('{"subreddits": []}', encoding="utf-8")
+        bad.write_text('{"trigger_words": []}', encoding="utf-8")
         monkeypatch.setenv("BOT_DEFAULTS_FILE", str(bad))
         with pytest.raises(SystemExit) as exc:
             entry.main()
         assert exc.value.code == 1
-        assert str(bad) in caplog.text and "subreddits" in caplog.text
+        assert str(bad) in caplog.text and "trigger_words" in caplog.text
         parts.db_init.assert_not_called()
         parts.bot_run.assert_not_called()
 
@@ -90,14 +89,14 @@ class TestSetupLogging:
             entry.setup_logging()
         formatter = self._handlers(basic_config)[0].formatter
         # 2026-07-01 15:00:00.250 UTC is 12:00 in São Paulo (UTC-3)
-        record = logging.LogRecord("redditbot", logging.INFO, __file__, 1, "hello", None, None)
+        record = logging.LogRecord("discordbot", logging.INFO, __file__, 1, "hello", None, None)
         record.created, record.msecs = 1782918000.25, 250.0
         assert formatter.format(record) == \
-            "2026-07-01 12:00:00,250 -0300  [INFO]  redditbot: hello"
+            "2026-07-01 12:00:00,250 -0300  [INFO]  discordbot: hello"
 
     def test_timestamps_default_to_utc(self):
         formatter = entry.ZoneFormatter(entry.LOG_FORMAT, "UTC")
-        record = logging.LogRecord("redditbot", logging.INFO, __file__, 1, "hi", None, None)
+        record = logging.LogRecord("discordbot", logging.INFO, __file__, 1, "hi", None, None)
         record.created, record.msecs = 1782918000.25, 250.0
         assert formatter.formatTime(record) == "2026-07-01 15:00:00,250 +0000"
 

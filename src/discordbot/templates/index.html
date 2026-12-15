@@ -91,7 +91,6 @@
       gap: 5px;
       white-space: nowrap;
     }
-    .tag.subreddit { background: #ff450022; border-color: #ff450066; }
     .tag.trigger   { background: #3fb95022; border-color: #3fb95066; }
     .tag.response  { background: #d2a43422; border-color: #d2a43466; border-radius: 7px; padding: 4px 10px; }
 
@@ -352,19 +351,10 @@
 
 <div class="grid">
 
-  <!-- Subreddits -->
-  <div class="card">
-    <h2>📡 Subreddits <span class="badge" id="sub-count">0</span></h2>
-    <p class="hint">Type a name and press Enter or comma. No "r/" needed.</p>
-    <div class="tag-box" id="sub-box" onclick="focusInput('sub-input')">
-      <input class="tag-input" id="sub-input" placeholder="e.g. learnpython" />
-    </div>
-  </div>
-
   <!-- Trigger words -->
   <div class="card">
     <h2>🎯 Trigger Words <span class="badge" id="trig-count">0</span></h2>
-    <p class="hint">The bot replies when a comment contains any of these phrases.</p>
+    <p class="hint">The bot replies when a message contains any of these phrases. Type one and press Enter or comma.</p>
     <div class="tag-box" id="trig-box" onclick="focusInput('trig-input')">
       <input class="tag-input" id="trig-input" placeholder="e.g. help me" maxlength="100" />
     </div>
@@ -373,16 +363,16 @@
   <!-- Blocked users -->
   <div class="card">
     <h2>🚫 Blocked Users <span class="badge" id="block-count">0</span></h2>
-    <p class="hint">The bot will never reply to these usernames (case-insensitive). No "u/" needed.</p>
+    <p class="hint">The bot never replies to these usernames (case-insensitive, no "@" needed) or user IDs. IDs never change, usernames can. It never replies to other bots either.</p>
     <div class="tag-box" id="block-box" onclick="focusInput('block-input')">
-      <input class="tag-input" id="block-input" placeholder="e.g. spambot123" />
+      <input class="tag-input" id="block-input" placeholder="e.g. spammer123 or 123456789012345678" />
     </div>
   </div>
 
   <!-- Responses — full width -->
   <div class="card" style="grid-column: 1 / -1;">
     <h2>💬 Responses <span class="badge" id="resp-count">0</span></h2>
-    <p class="hint">One is chosen at random when a trigger is detected. Each box is one message.</p>
+    <p class="hint">One is chosen at random when a trigger is detected. Each box is one message (up to 2,000 characters). Discord formatting works: [text](link), **bold**, *italic*. Mentions like @everyone never ping anyone.</p>
     <div class="response-list" id="resp-list"></div>
     <button class="add-response-btn" onclick="addResponse('')">＋ Add response</button>
   </div>
@@ -412,7 +402,7 @@
     <div class="stat-card"><div class="val" id="s-total">—</div><div class="lbl">Total Replies</div></div>
     <div class="stat-card"><div class="val" id="s-keyword">—</div><div class="lbl">🎯 Keyword Replies</div></div>
     <div class="stat-card"><div class="val" id="s-mention">—</div><div class="lbl">📣 Mention Replies</div></div>
-    <div class="stat-card"><div class="val" id="s-subs">—</div><div class="lbl">Subreddits Hit</div></div>
+    <div class="stat-card"><div class="val" id="s-groups">—</div><div class="lbl">Servers</div></div>
     <div class="stat-card"><div class="val" id="s-authors">—</div><div class="lbl">Unique Authors</div></div>
     <div class="stat-card"><div class="val" id="s-first">—</div><div class="lbl">First Reply</div></div>
     <div class="stat-card"><div class="val" id="s-last">—</div><div class="lbl">Last Reply</div></div>
@@ -432,10 +422,10 @@
       <div class="spark-legend"><span><i></i>All replies</span><span><i class="mention"></i>Mentions</span></div>
     </div>
 
-    <!-- Top subreddits -->
+    <!-- Top chats -->
     <div class="chart-card">
-      <h3>📡 Top Subreddits</h3>
-      <div class="bar-list" id="bar-subreddits"></div>
+      <h3>🏰 Top Servers</h3>
+      <div class="bar-list" id="bar-chats"></div>
     </div>
 
     <!-- Keyword vs mention -->
@@ -479,7 +469,7 @@
 
 <script>
   // ── State ──────────────────────────────────────────────
-  const state = { subreddits: [], trigger_words: [], responses: [], blocked_users: [] };
+  const state = { trigger_words: [], responses: [], blocked_users: [] };
 
   // ── Generic tag input ──────────────────────────────────
   function focusInput(id) { document.getElementById(id).focus(); }
@@ -530,19 +520,16 @@
     return { render, flush };
   }
 
-  const stripR = v => v.replace(/^r\//i, "");
-  const stripU = v => v.replace(/^u\//i, "");
+  const stripAt = v => v.replace(/^@/, "");
   const tagBoxes = [
-    makeTagBox("sub-box",   "sub-input",   "subreddits",    "subreddit", stripR),
     makeTagBox("trig-box",  "trig-input",  "trigger_words", "trigger"),
-    makeTagBox("block-box", "block-input", "blocked_users", "purple",    stripU),
+    makeTagBox("block-box", "block-input", "blocked_users", "purple", stripAt),
   ];
 
   // ── Boot ───────────────────────────────────────────────
   fetch("/api/data")
     .then(r => r.ok ? r.json() : r.json().then(d => Promise.reject(d.error || r.status)))
     .then(data => {
-      state.subreddits    = data.subreddits    || [];
       state.trigger_words = data.trigger_words || [];
       state.responses     = data.responses     || [];
       state.blocked_users = data.blocked_users || [];
@@ -580,7 +567,6 @@
 
   // ── Counts ─────────────────────────────────────────────
   function updateCounts() {
-    document.getElementById("sub-count").textContent   = state.subreddits.length;
     document.getElementById("trig-count").textContent  = state.trigger_words.length;
     document.getElementById("block-count").textContent = state.blocked_users.length;
     document.getElementById("resp-count").textContent  = state.responses.length;
@@ -601,7 +587,6 @@
     tagBoxes.forEach(b => b.flush());
 
     const payload = {
-      subreddits:    state.subreddits.filter(s => s.trim()),
       trigger_words: state.trigger_words.filter(t => t.trim()),
       responses:     state.responses.filter(r => r.trim()),
       blocked_users: state.blocked_users.filter(u => u.trim()),
@@ -694,7 +679,7 @@
         tzError.textContent = "";
         document.getElementById("hours-title").textContent = "🕐 Activity by Hour (" + data.timezone + ")";
         renderOverview(data.overview);
-        renderBars("bar-subreddits", data.by_subreddit, "subreddit", "replies", "");
+        renderBars("bar-chats",      data.by_chat,      "chat",      "replies", "",       null, true);
         renderBars("bar-sources",    data.by_source,    "source",    "replies", "green",  s => SOURCE_LABELS[s] || s, true);
         renderBars("bar-triggers",   data.by_trigger,   "trigger",   "hits",    "orange");
         renderBars("bar-hours",      data.by_hour,      "hour",      "replies", "green",  h => h + ":00");
@@ -706,13 +691,13 @@
       .catch(e => console.error("Stats fetch error:", e));
   }
 
-  const SOURCE_LABELS = { keyword: "🎯 Trigger word", mention: "📣 Tagged (u/…)" };
+  const SOURCE_LABELS = { keyword: "🎯 Trigger word", mention: "📣 Mention / reply / DM" };
 
   function renderOverview(o) {
     document.getElementById("s-total").textContent   = o.total_replies   ?? "—";
     document.getElementById("s-keyword").textContent = o.keyword_replies ?? "—";
     document.getElementById("s-mention").textContent = o.mention_replies ?? "—";
-    document.getElementById("s-subs").textContent    = o.unique_subreddits ?? "—";
+    document.getElementById("s-groups").textContent  = o.unique_servers   ?? "—";
     document.getElementById("s-authors").textContent = o.unique_authors   ?? "—";
     document.getElementById("s-first").textContent   = o.first_reply ? fmtDate(o.first_reply) : "—";
     document.getElementById("s-last").textContent    = o.last_reply  ? fmtDate(o.last_reply)  : "—";

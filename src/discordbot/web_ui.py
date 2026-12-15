@@ -1,5 +1,5 @@
 """
-Reddit Bot — Web UI
+Discord Bot — Web UI
 ────────────────────
 A lightweight Flask app to view and edit the bot config and see analytics.
 Served by waitress in a background thread alongside the bot.
@@ -19,8 +19,8 @@ import os
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from redditbot import bot_state, config, db, defaults
-from redditbot.validation import clean_config, validate_config
+from discordbot import bot_state, config, db, defaults
+from discordbot.validation import clean_config, validate_config
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def _auth_required(f):
             return Response(
                 "Authentication required.",
                 401,
-                {"WWW-Authenticate": 'Basic realm="Reddit Bot UI"'},
+                {"WWW-Authenticate": 'Basic realm="Discord Bot UI"'},
             )
         return f(*args, **kwargs)
     return wrapper
@@ -65,7 +65,7 @@ def _auth_required(f):
 # ─────────────────────────────────────────────
 #  Validation
 # ─────────────────────────────────────────────
-# Largest accepted request body. 500 responses of 10,000 characters is ~5 MB of
+# Largest accepted request body. 500 responses of 2,000 characters is ~1 MB of
 # JSON (more if non-ASCII is \u-escaped), so 6 MB leaves room for a full config.
 MAX_REQUEST_BYTES = 6 * 1024 * 1024
 app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
@@ -80,8 +80,8 @@ _validate = validate_config
 def health():
     """
     Unauthenticated liveness probe used by the Docker healthcheck.
-    200 if the DB is reachable and the stream loop ticked recently, else 503.
-    Deliberately reveals no error details.
+    200 if the DB is reachable and the bot was connected to Discord recently,
+    else 503. Deliberately reveals no error details.
     """
     checks = {}
     try:
@@ -91,7 +91,7 @@ def health():
         log.warning("Health check: database unreachable", exc_info=True)
         checks["database"] = {"ok": False, "error": "unreachable"}
 
-    checks["bot_stream"] = bot_state.status()
+    checks["discord"] = bot_state.status()
 
     healthy = all(c["ok"] for c in checks.values())
     return jsonify({"status": "ok" if healthy else "degraded", "checks": checks}), (
@@ -122,12 +122,11 @@ def index():
 @_auth_required
 def get_data():
     try:
-        subreddits, trigger_words, responses, blocked_users = db.load_bot_data()
+        trigger_words, responses, blocked_users = db.load_bot_data()
     except Exception:
         log.exception("Error loading bot config from DB")
         return jsonify({"error": "Could not load config — check the server logs."}), 500
     return jsonify({
-        "subreddits":    subreddits,
         "trigger_words": trigger_words,
         "responses":     responses,
         "blocked_users": blocked_users,
@@ -179,15 +178,15 @@ def get_stats():
 
     try:
         return jsonify({
-            "timezone":     tz,
-            "overview":     db.stats_overview(),
-            "by_subreddit": db.stats_by_subreddit(),
-            "by_source":    db.stats_by_source(),
-            "by_trigger":   db.stats_by_trigger(),
-            "by_hour":      db.stats_by_hour(tz),
-            "by_dow":       db.stats_by_day_of_week(tz),
-            "over_time":    db.stats_over_time(days, tz),
-            "top_authors":  db.stats_top_authors(),
+            "timezone":    tz,
+            "overview":    db.stats_overview(),
+            "by_chat":     db.stats_by_chat(),
+            "by_source":   db.stats_by_source(),
+            "by_trigger":  db.stats_by_trigger(),
+            "by_hour":     db.stats_by_hour(tz),
+            "by_dow":      db.stats_by_day_of_week(tz),
+            "over_time":   db.stats_over_time(days, tz),
+            "top_authors": db.stats_top_authors(),
         })
     except Exception:
         log.exception("Error fetching stats")

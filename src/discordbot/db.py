@@ -1,21 +1,25 @@
 """
-db.py — Postgres persistence layer for the Reddit bot.
+db.py — Postgres persistence layer for the Discord bot.
 
-Schema (auto-created / migrated on startup):
+Schema (auto-created on startup):
 
   bot_config
   ──────────
-  key        TEXT PRIMARY KEY  -- 'subreddits' | 'trigger_words' | 'responses' | 'blocked_users'
-  value      JSONB NOT NULL     -- JSON array of strings
-  updated_at TIMESTAMPTZ        -- set on every write (drives hot-reload)
+  key        TEXT PRIMARY KEY  -- 'trigger_words' | 'responses' | 'blocked_users'
+  value      JSONB NOT NULL    -- JSON array of strings
+  updated_at TIMESTAMPTZ       -- set on every write (drives hot-reload)
 
-  replied_comments
+  replied_messages
   ────────────────
-  comment_id    TEXT PRIMARY KEY
-  submission_id TEXT            -- Reddit fullname of the post (t3_…)
-  source        TEXT            -- 'keyword' (trigger word) | 'mention' (u/bot tag)
-  subreddit, trigger, author, response TEXT  -- trigger is NULL for mentions
-  replied_at    TIMESTAMPTZ DEFAULT now()
+  message_key TEXT PRIMARY KEY -- Discord message ID
+  chat_id     BIGINT           -- the server, or the DM channel
+  chat_type   TEXT             -- 'server' | 'dm'
+  chat_title  TEXT             -- server name; NULL for DMs
+  author_id   BIGINT           -- Discord user ID of the sender
+  author      TEXT             -- their username
+  source      TEXT             -- 'keyword' (trigger word) | 'mention' (addressed to the bot)
+  trigger, response TEXT       -- trigger is NULL for mentions
+  replied_at  TIMESTAMPTZ DEFAULT now()
 """
 
 import json
@@ -25,15 +29,15 @@ import os
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from redditbot import defaults
+from discordbot import defaults
 
 log = logging.getLogger(__name__)
 
 _pool: ConnectionPool | None = None
 
-CONFIG_KEYS = ("subreddits", "trigger_words", "responses", "blocked_users")
+CONFIG_KEYS = ("trigger_words", "responses", "blocked_users")
 
-# Why the bot replied: a trigger word matched, or someone tagged it.
+# Why the bot replied: a trigger word matched, or the message was meant for it.
 SOURCES = ("keyword", "mention")
 
 _DDL = """
@@ -43,24 +47,22 @@ CREATE TABLE IF NOT EXISTS bot_config (
     updated_at TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS replied_comments (
-    comment_id  TEXT        PRIMARY KEY,
-    subreddit   TEXT,
-    trigger     TEXT,
+CREATE TABLE IF NOT EXISTS replied_messages (
+    message_key TEXT        PRIMARY KEY,
+    chat_id     BIGINT      NOT NULL,
+    chat_type   TEXT,
+    chat_title  TEXT,
+    author_id   BIGINT,
     author      TEXT,
+    source      TEXT        NOT NULL DEFAULT 'keyword',
+    trigger     TEXT,
     response    TEXT,
     replied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Migrations for databases created by older versions
-ALTER TABLE replied_comments ADD COLUMN IF NOT EXISTS submission_id TEXT;
--- Rows from before mentions existed were all keyword replies.
-ALTER TABLE replied_comments ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'keyword';
-
-CREATE INDEX IF NOT EXISTS idx_replied_subreddit  ON replied_comments (subreddit);
-CREATE INDEX IF NOT EXISTS idx_replied_at         ON replied_comments (replied_at);
-CREATE INDEX IF NOT EXISTS idx_replied_author     ON replied_comments (lower(author));
-CREATE INDEX IF NOT EXISTS idx_replied_submission ON replied_comments (submission_id);
+CREATE INDEX IF NOT EXISTS idx_replied_at     ON replied_messages (replied_at);
+CREATE INDEX IF NOT EXISTS idx_replied_author ON replied_messages (author_id);
+CREATE INDEX IF NOT EXISTS idx_replied_chat   ON replied_messages (chat_id);
 """
 
 
@@ -68,14 +70,14 @@ CREATE INDEX IF NOT EXISTS idx_replied_submission ON replied_comments (submissio
 #  Init
 # ─────────────────────────────────────────────
 def init() -> None:
-    """Open the connection pool, create/migrate tables, and seed defaults."""
+    """Open the connection pool, create tables, and seed defaults."""
     global _pool
     dsn = os.environ.get("DATABASE_URL")
     if not dsn:
         raise RuntimeError(
             "DATABASE_URL environment variable is not set. "
             "Add it to your .env file, e.g.:\n"
-            "  DATABASE_URL=postgresql://user:pass@localhost:5432/reddit_bot"
+            "  DATABASE_URL=postgresql://user:pass@localhost:5432/discord_bot"
         )
 
     log.info("Connecting to Postgres…")
@@ -116,8 +118,8 @@ def ping() -> None:
 # ─────────────────────────────────────────────
 #  Bot config
 # ─────────────────────────────────────────────
-def load_bot_data() -> tuple[list[str], list[str], list[str], list[str]]:
-    """Return (subreddits, trigger_words, responses, blocked_users) from the DB."""
+def load_bot_data() -> tuple[list[str], list[str], list[str]]:
+    """Return (trigger_words, responses, blocked_users) from the DB."""
     with _get_pool().connection() as conn:
         rows = conn.execute(
             "SELECT key, value FROM bot_config WHERE key = ANY(%s)",
@@ -125,28 +127,25 @@ def load_bot_data() -> tuple[list[str], list[str], list[str], list[str]]:
         ).fetchall()
 
     data = {row["key"]: row["value"] for row in rows}
-    for k in ("subreddits", "trigger_words", "responses"):
+    for k in ("trigger_words", "responses"):
         if not data.get(k):
             raise ValueError(f"Bot config key '{k}' is missing or empty in the database.")
     blocked_users = data.get("blocked_users") or []
 
     log.debug(
-        "Loaded config — %d subreddit(s), %d trigger(s), %d response(s), %d blocked user(s)",
-        len(data["subreddits"]), len(data["trigger_words"]),
-        len(data["responses"]), len(blocked_users),
+        "Loaded config — %d trigger(s), %d response(s), %d blocked user(s)",
+        len(data["trigger_words"]), len(data["responses"]), len(blocked_users),
     )
-    return data["subreddits"], data["trigger_words"], data["responses"], blocked_users
+    return data["trigger_words"], data["responses"], blocked_users
 
 
 def save_bot_data(
-    subreddits:    list[str],
     trigger_words: list[str],
     responses:     list[str],
     blocked_users: list[str] | None = None,
 ) -> None:
     """Upsert all config keys in a single transaction."""
     updates = {
-        "subreddits":    subreddits,
         "trigger_words": trigger_words,
         "responses":     responses,
         "blocked_users": blocked_users or [],
@@ -174,60 +173,58 @@ def get_config_updated_at() -> dict[str, float]:
 
 
 # ─────────────────────────────────────────────
-#  Replied comments
+#  Replied messages
 # ─────────────────────────────────────────────
-def load_replied_ids() -> set[str]:
-    """Return the full set of already-replied comment IDs."""
-    with _get_pool().connection() as conn:
-        rows = conn.execute("SELECT comment_id FROM replied_comments").fetchall()
-    return {row["comment_id"] for row in rows}
-
-
-def has_replied(comment_id: str) -> bool:
+def has_replied(message_key: str) -> bool:
     with _get_pool().connection() as conn:
         row = conn.execute(
-            "SELECT 1 FROM replied_comments WHERE comment_id = %s", (comment_id,)
+            "SELECT 1 FROM replied_messages WHERE message_key = %s", (message_key,)
         ).fetchone()
     return row is not None
 
 
-def save_replied_id(
-    comment_id:    str,
-    subreddit:     str | None = None,
-    trigger:       str | None = None,
-    author:        str | None = None,
-    response:      str | None = None,
-    submission_id: str | None = None,
-    source:        str = "keyword",
+def save_reply(
+    message_key: str,
+    chat_id:     int,
+    chat_type:   str | None = None,
+    chat_title:  str | None = None,
+    author_id:   int | None = None,
+    author:      str | None = None,
+    trigger:     str | None = None,
+    response:    str | None = None,
+    source:      str = "keyword",
 ) -> None:
-    """Persist a replied comment with metadata (no-op if already present).
+    """Persist a reply with metadata (no-op if already present).
 
-    source is 'keyword' (a trigger word matched) or 'mention' (the bot was tagged).
+    source is 'keyword' (a trigger word matched) or 'mention' (the message was
+    meant for the bot).
     """
     if source not in SOURCES:
         raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
     with _get_pool().connection() as conn:
         conn.execute(
             """
-            INSERT INTO replied_comments
-                (comment_id, subreddit, trigger, author, response, submission_id, source)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (comment_id) DO NOTHING
+            INSERT INTO replied_messages
+                (message_key, chat_id, chat_type, chat_title, author_id, author,
+                 trigger, response, source)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (message_key) DO NOTHING
             """,
-            (comment_id, subreddit, trigger, author, response, submission_id, source),
+            (message_key, chat_id, chat_type, chat_title, author_id, author,
+             trigger, response, source),
         )
 
 
 def recent_reply_counts(
-    author: str | None,
-    submission_id: str | None,
+    author_id: int | None,
+    chat_id: int | None,
     author_window_hours: float,
 ) -> dict[str, int]:
     """
     Counts used for rate limiting:
-      last_hour     — replies in the past hour (all users)
-      author_recent — replies to *author* within author_window_hours
-      in_submission — replies in the thread *submission_id* (all time)
+      last_hour      — replies in the past hour (all chats)
+      author_recent  — replies to *author_id* within author_window_hours
+      chat_last_hour — replies in the chat *chat_id* in the past hour
     """
     author_secs = float(author_window_hours) * 3600
     with _get_pool().connection() as conn:
@@ -236,23 +233,23 @@ def recent_reply_counts(
             SELECT
                 COUNT(*) FILTER (WHERE replied_at > now() - interval '1 hour')
                     AS last_hour,
-                COUNT(*) FILTER (WHERE lower(author) = lower(%(author)s::text)
+                COUNT(*) FILTER (WHERE author_id = %(author)s::bigint
                                    AND replied_at > now() - make_interval(secs => %(author_secs)s::float8))
                     AS author_recent,
-                COUNT(*) FILTER (WHERE submission_id = %(submission)s::text)
-                    AS in_submission
-            FROM replied_comments
+                COUNT(*) FILTER (WHERE chat_id = %(chat)s::bigint
+                                   AND replied_at > now() - interval '1 hour')
+                    AS chat_last_hour
+            FROM replied_messages
             WHERE replied_at > now() - make_interval(secs => %(scan_secs)s::float8)
-               OR submission_id = %(submission)s::text
             """,
             {
-                "author": author,
-                "submission": submission_id,
+                "author": author_id,
+                "chat": chat_id,
                 "author_secs": author_secs,
                 "scan_secs": max(author_secs, 3600.0),
             },
         ).fetchone()
-    return {k: int(row[k]) for k in ("last_hour", "author_recent", "in_submission")}
+    return {k: int(row[k]) for k in ("last_hour", "author_recent", "chat_last_hour")}
 
 
 # ─────────────────────────────────────────────
@@ -266,35 +263,50 @@ def stats_overview() -> dict:
                 COUNT(*)                  AS total_replies,
                 COUNT(*) FILTER (WHERE source = 'keyword') AS keyword_replies,
                 COUNT(*) FILTER (WHERE source = 'mention') AS mention_replies,
-                COUNT(DISTINCT subreddit) AS unique_subreddits,
-                COUNT(DISTINCT author)    AS unique_authors,
+                COUNT(DISTINCT chat_id) FILTER (WHERE chat_type = 'server') AS unique_servers,
+                COUNT(DISTINCT author_id) AS unique_authors,
                 MIN(replied_at)           AS first_reply,
                 MAX(replied_at)           AS last_reply
-            FROM replied_comments
+            FROM replied_messages
         """).fetchone()
     return {
-        "total_replies":     row["total_replies"],
-        "keyword_replies":   row["keyword_replies"],
-        "mention_replies":   row["mention_replies"],
-        "unique_subreddits": row["unique_subreddits"],
-        "unique_authors":    row["unique_authors"],
-        "first_reply":       row["first_reply"].isoformat() if row["first_reply"] else None,
-        "last_reply":        row["last_reply"].isoformat()  if row["last_reply"]  else None,
+        "total_replies":   row["total_replies"],
+        "keyword_replies": row["keyword_replies"],
+        "mention_replies": row["mention_replies"],
+        "unique_servers":  row["unique_servers"],
+        "unique_authors":  row["unique_authors"],
+        "first_reply":     row["first_reply"].isoformat() if row["first_reply"] else None,
+        "last_reply":      row["last_reply"].isoformat()  if row["last_reply"]  else None,
     }
 
 
-def stats_by_subreddit(limit: int = 10) -> list[dict]:
-    """Reply count per subreddit, descending."""
+# All DMs are counted together, so the chart doesn't list people.
+PRIVATE_CHATS_LABEL = "Direct messages"
+
+
+def stats_by_chat(limit: int = 10) -> list[dict]:
+    """Reply count per server (by its latest name), with DMs as one row; descending."""
     with _get_pool().connection() as conn:
         rows = conn.execute("""
-            SELECT subreddit, COUNT(*) AS replies
-            FROM replied_comments
-            WHERE subreddit IS NOT NULL
-            GROUP BY subreddit
-            ORDER BY replies DESC
-            LIMIT %s
-        """, (limit,)).fetchall()
-    return [{"subreddit": r["subreddit"], "replies": r["replies"]} for r in rows]
+            WITH per_chat AS (
+                SELECT CASE WHEN chat_type = 'dm' THEN NULL ELSE chat_id END AS chat,
+                       COUNT(*) AS replies
+                FROM replied_messages
+                GROUP BY 1
+            ),
+            latest_title AS (
+                SELECT DISTINCT ON (chat_id) chat_id, chat_title
+                FROM replied_messages
+                WHERE chat_type <> 'dm'
+                ORDER BY chat_id, replied_at DESC
+            )
+            SELECT COALESCE(t.chat_title, p.chat::text, %(private)s) AS chat, p.replies
+            FROM per_chat p
+            LEFT JOIN latest_title t ON t.chat_id = p.chat
+            ORDER BY p.replies DESC, chat
+            LIMIT %(limit)s
+        """, {"private": PRIVATE_CHATS_LABEL, "limit": limit}).fetchall()
+    return [{"chat": r["chat"], "replies": r["replies"]} for r in rows]
 
 
 def stats_by_trigger(limit: int = 10) -> list[dict]:
@@ -302,7 +314,7 @@ def stats_by_trigger(limit: int = 10) -> list[dict]:
     with _get_pool().connection() as conn:
         rows = conn.execute("""
             SELECT trigger, COUNT(*) AS hits
-            FROM replied_comments
+            FROM replied_messages
             WHERE trigger IS NOT NULL
             GROUP BY trigger
             ORDER BY hits DESC
@@ -317,7 +329,7 @@ def stats_by_hour(tz: str = "UTC") -> list[dict]:
         rows = conn.execute("""
             SELECT EXTRACT(HOUR FROM replied_at AT TIME ZONE %(tz)s::text)::int AS hour,
                    COUNT(*) AS replies
-            FROM replied_comments
+            FROM replied_messages
             GROUP BY hour
         """, {"tz": tz}).fetchall()
     data = {r["hour"]: r["replies"] for r in rows}
@@ -331,7 +343,7 @@ def stats_by_day_of_week(tz: str = "UTC") -> list[dict]:
         rows = conn.execute("""
             SELECT EXTRACT(ISODOW FROM replied_at AT TIME ZONE %(tz)s::text)::int AS dow,
                    COUNT(*) AS replies
-            FROM replied_comments
+            FROM replied_messages
             GROUP BY dow
         """, {"tz": tz}).fetchall()
     data = {r["dow"]: r["replies"] for r in rows}
@@ -343,7 +355,7 @@ def stats_by_source() -> list[dict]:
     with _get_pool().connection() as conn:
         rows = conn.execute("""
             SELECT source, COUNT(*) AS replies
-            FROM replied_comments
+            FROM replied_messages
             GROUP BY source
         """).fetchall()
     data = {r["source"]: r["replies"] for r in rows}
@@ -371,7 +383,7 @@ def stats_over_time(days: int = 30, tz: str = "UTC") -> list[dict]:
                        COUNT(*) AS replies,
                        COUNT(*) FILTER (WHERE source = 'keyword') AS keyword,
                        COUNT(*) FILTER (WHERE source = 'mention') AS mention
-                FROM replied_comments, bounds
+                FROM replied_messages, bounds
                 WHERE replied_at >= bounds.first_day::timestamp AT TIME ZONE %(tz)s::text
                 GROUP BY 1
             )
@@ -391,14 +403,25 @@ def stats_over_time(days: int = 30, tz: str = "UTC") -> list[dict]:
 
 
 def stats_top_authors(limit: int = 10) -> list[dict]:
-    """Users who triggered the bot the most."""
+    """Users who triggered the bot the most, by their latest name."""
     with _get_pool().connection() as conn:
         rows = conn.execute("""
-            SELECT author, COUNT(*) AS triggers
-            FROM replied_comments
-            WHERE author IS NOT NULL
-            GROUP BY author
-            ORDER BY triggers DESC
+            WITH per_author AS (
+                SELECT author_id, COUNT(*) AS triggers
+                FROM replied_messages
+                WHERE author_id IS NOT NULL
+                GROUP BY author_id
+            ),
+            latest_name AS (
+                SELECT DISTINCT ON (author_id) author_id, author
+                FROM replied_messages
+                WHERE author_id IS NOT NULL
+                ORDER BY author_id, replied_at DESC
+            )
+            SELECT COALESCE(n.author, p.author_id::text) AS author, p.triggers
+            FROM per_author p
+            JOIN latest_name n USING (author_id)
+            ORDER BY p.triggers DESC, author
             LIMIT %s
         """, (limit,)).fetchall()
     return [{"author": r["author"], "triggers": r["triggers"]} for r in rows]

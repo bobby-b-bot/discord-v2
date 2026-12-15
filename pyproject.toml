@@ -3,16 +3,18 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "reddit-trigger-bot"
-version = "1.0.0"
-description = "A Reddit bot that monitors subreddits and replies to trigger words, with a live web UI and Postgres persistence."
+name = "discord-trigger-bot"
+version = "2.0.0"
+description = "A Discord bot that replies to trigger words and mentions, with a live web UI and Postgres persistence."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
-keywords = ["reddit", "bot", "praw", "automation"]
+keywords = ["discord", "bot", "automation"]
 
 dependencies = [
-    "praw>=7.7.0",
+    # Major versions of discord.py change its API, so stay on 2.x
+    # until the code is updated for the next one.
+    "discord.py>=2.4,<3",
     "python-dotenv>=1.0.0",
     "flask>=3.0.0",
     "psycopg[binary]>=3.1.0",
@@ -30,13 +32,13 @@ dev = [
 ]
 
 [project.scripts]
-reddit-bot = "redditbot.__main__:main"
+discord-bot = "discordbot.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-redditbot = ["templates/*.html", "defaults.json"]
+discordbot = ["templates/*.html", "defaults.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

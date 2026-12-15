@@ -13,19 +13,19 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: reddit_bot_test
+          POSTGRES_DB: discord_bot_test
           POSTGRES_USER: bot_user
           POSTGRES_PASSWORD: bot_password
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U bot_user -d reddit_bot_test"
+          --health-cmd "pg_isready -U bot_user -d discord_bot_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
 
     env:
-      DATABASE_URL: postgresql://bot_user:bot_password@localhost:5432/reddit_bot_test
+      DATABASE_URL: postgresql://bot_user:bot_password@localhost:5432/discord_bot_test
       REQUIRE_DB: "1"   # fail rather than skip the DB tests if Postgres is unavailable
 
     steps:
@@ -43,4 +43,4 @@ jobs:
         run: ruff check .
 
       - name: Test
-        run: pytest --cov=redditbot --cov-report=term-missing
+        run: pytest --cov=discordbot --cov-report=term-missing

@@ -9,18 +9,18 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB:       reddit_bot
+      POSTGRES_DB:       discord_bot
       POSTGRES_USER:     bot_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bot_user -d reddit_bot"]
+      test: ["CMD-SHELL", "pg_isready -U bot_user -d discord_bot"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  # ── Reddit Bot + Web UI ─────────────────────────────────────────────────────
+  # ── Discord Bot + Web UI ────────────────────────────────────────────────────
   bot:
     build: .
     restart: unless-stopped
@@ -28,42 +28,41 @@ services:
       db:
         condition: service_healthy     # wait for Postgres to be ready
     ports:
-      # Web UI. It is only reachable from the host when WEB_UI_PASSWORD is set.
-      # Change to "127.0.0.1:5000:5000" to keep it off your network entirely.
-      - "5000:5000"
+      # Web UI: port 5002 on the host goes to port 5000 in the container.
+      # 5002 so it can run next to the Reddit (5000) and Telegram (5001) bots.
+      # It is only reachable from the host when WEB_UI_PASSWORD is set.
+      # Change to "127.0.0.1:5002:5000" to keep it off your network entirely.
+      - "5002:5000"
     environment:
       # Points at the db service above
-      DATABASE_URL: postgresql://bot_user:${POSTGRES_PASSWORD}@db:5432/reddit_bot
+      DATABASE_URL: postgresql://bot_user:${POSTGRES_PASSWORD}@db:5432/discord_bot
 
-      # Reddit API credentials (required)
-      REDDIT_CLIENT_ID:     ${REDDIT_CLIENT_ID:?REDDIT_CLIENT_ID is required}
-      REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:?REDDIT_CLIENT_SECRET is required}
-      REDDIT_USERNAME:      ${REDDIT_USERNAME:?REDDIT_USERNAME is required}
-      REDDIT_PASSWORD:      ${REDDIT_PASSWORD:?REDDIT_PASSWORD is required}
+      # Discord bot token from the Developer Portal (required)
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?DISCORD_BOT_TOKEN is required}
 
       # Everything below is optional: unset or empty means "use the default"
-      REDDIT_USER_AGENT: ${REDDIT_USER_AGENT:-}
 
       # Web UI (without a password it is not reachable from outside the container)
       WEB_UI_USERNAME: ${WEB_UI_USERNAME:-}
       WEB_UI_PASSWORD: ${WEB_UI_PASSWORD:-}
 
-      # Matching: substring (default) or word; reply when tagged (default true)
-      TRIGGER_MATCH:     ${TRIGGER_MATCH:-}
-      REPLY_TO_MENTIONS: ${REPLY_TO_MENTIONS:-}
+      # Matching: substring (default) or word; reply to mentions, replies and DMs (default true);
+      # read all message text for trigger words (default true, needs the Message Content intent)
+      TRIGGER_MATCH:        ${TRIGGER_MATCH:-}
+      REPLY_TO_MENTIONS:    ${REPLY_TO_MENTIONS:-}
+      READ_MESSAGE_CONTENT: ${READ_MESSAGE_CONTENT:-}
 
       # Rate limits (0 disables a limit)
-      MAX_REPLIES_PER_HOUR:       ${MAX_REPLIES_PER_HOUR:-}
-      AUTHOR_COOLDOWN_HOURS:      ${AUTHOR_COOLDOWN_HOURS:-}
-      MAX_REPLIES_PER_SUBMISSION: ${MAX_REPLIES_PER_SUBMISSION:-}
+      MAX_REPLIES_PER_HOUR:            ${MAX_REPLIES_PER_HOUR:-}
+      AUTHOR_COOLDOWN_HOURS:           ${AUTHOR_COOLDOWN_HOURS:-}
+      MAX_REPLIES_PER_SERVER_PER_HOUR: ${MAX_REPLIES_PER_SERVER_PER_HOUR:-}
 
       # Tuning and logging
-      DB_POLL_INTERVAL:      ${DB_POLL_INTERVAL:-}
-      STREAM_IDLE_SLEEP:     ${STREAM_IDLE_SLEEP:-}
-      STREAM_PAUSE_ON_ERROR: ${STREAM_PAUSE_ON_ERROR:-}
-      LOG_LEVEL:             ${LOG_LEVEL:-}
-      LOG_FILE:              ${LOG_FILE:-}
-      TIMEZONE:              ${TIMEZONE:-}
+      DB_POLL_INTERVAL: ${DB_POLL_INTERVAL:-}
+      RETRY_PAUSE:      ${RETRY_PAUSE:-}
+      LOG_LEVEL:        ${LOG_LEVEL:-}
+      LOG_FILE:         ${LOG_FILE:-}
+      TIMEZONE:         ${TIMEZONE:-}
 
       # Branding
       BRAND_NAME:         ${BRAND_NAME:-}

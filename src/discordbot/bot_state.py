@@ -1,8 +1,8 @@
 """
 Shared bot state
 ────────────────
-Lightweight in-process state that the bot loop writes to and the
-web UI / health endpoint reads from.  All access is thread-safe.
+Lightweight in-process state that the bot writes to and the web UI /
+health endpoint reads from. All access is thread-safe.
 """
 
 import threading
@@ -10,18 +10,18 @@ import time
 
 _lock = threading.Lock()
 
-# time.monotonic() of the last stream iteration (a comment, or the None that
-# the stream yields after each empty poll because of pause_after=0).
-# None means the bot hasn't started iterating yet.
+# time.monotonic() of the last time the bot was seen connected to Discord
+# (see bot.keep_alive). None means the bot hasn't connected yet.
 _last_heartbeat: float | None = None
 
 # How long (seconds) without a heartbeat before we consider the bot stalled.
-# The loop polls every few seconds (STREAM_IDLE_SLEEP), so this leaves a wide margin.
+# The bot checks every DB_POLL_INTERVAL (10 s), so this leaves time for
+# discord.py to reconnect after a dropped connection.
 HEARTBEAT_TIMEOUT = 120
 
 
 def tick() -> None:
-    """Called by the bot loop on every stream iteration to record liveness."""
+    """Record that the bot is connected and working."""
     global _last_heartbeat
     with _lock:
         _last_heartbeat = time.monotonic()

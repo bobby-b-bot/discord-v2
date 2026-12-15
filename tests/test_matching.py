@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 import pytest
 
-from redditbot import config
-from redditbot.bot import contains_trigger, find_trigger, pick_response
+from discordbot import config
+from discordbot.bot import contains_trigger, find_trigger, pick_response
 
 
 class TestBothModes:
@@ -53,7 +53,7 @@ class TestBothModes:
 class TestSubstringMode:
     """Default mode: a trigger matches anywhere in the text, even inside a word."""
 
-    @pytest.mark.parametrize("text", ["Catnip", "CATNIP!", "my catnip's gone", "u/Catnip_bot"])
+    @pytest.mark.parametrize("text", ["Catnip", "CATNIP!", "my catnip's gone", "@Catnip_bot"])
     def test_matches_inside_words(self, text):
         assert contains_trigger(text, ["cat"], whole_words=False) is True
 
@@ -124,6 +124,6 @@ class TestPickResponse:
         assert pick_response(["only"], previous="only") == "only"
 
     def test_previous_not_in_list(self):
-        with patch("redditbot.bot.random.choice", side_effect=lambda xs: xs[0]) as choice:
+        with patch("discordbot.bot.random.choice", side_effect=lambda xs: xs[0]) as choice:
             pick_response(["a", "b"], previous="zzz")
         choice.assert_called_once_with(["a", "b"])

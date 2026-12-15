@@ -2,11 +2,11 @@
 
 import pytest
 
-from redditbot import db
+from discordbot import db
 
 
 class TestPoolGuard:
-    @pytest.mark.parametrize("fn", [db.load_bot_data, db.ping, db.load_replied_ids])
+    @pytest.mark.parametrize("fn", [db.load_bot_data, db.ping, lambda: db.has_replied("1:1")])
     def test_raises_when_pool_not_init(self, fn, monkeypatch):
         monkeypatch.setattr(db, "_pool", None)
         with pytest.raises(RuntimeError, match="not initialised"):
@@ -19,3 +19,8 @@ class TestInit:
         with pytest.raises(RuntimeError, match="DATABASE_URL"):
             db.init()
 
+
+def test_save_reply_rejects_unknown_source():
+    # Checked before the DB is touched
+    with pytest.raises(ValueError, match="source must be one of"):
+        db.save_reply("1:1", chat_id=1, source="dm")

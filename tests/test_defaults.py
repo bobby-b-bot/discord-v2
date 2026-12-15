@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from redditbot import db, defaults
-from redditbot.config import BRAND_DEFAULTS, branding
+from discordbot import db, defaults
+from discordbot.config import BRAND_DEFAULTS, branding
 
 
 def write(tmp_path, data, name="defaults.json"):
@@ -14,14 +14,14 @@ def write(tmp_path, data, name="defaults.json"):
     return file
 
 
-MINIMAL = {"subreddits": ["test"], "trigger_words": ["hi"], "responses": ["Hello!"]}
+MINIMAL = {"trigger_words": ["hi"], "responses": ["Hello!"]}
 
 
 class TestPackagedFile:
     def test_is_valid_and_covers_all_config_keys(self):
         loaded = defaults.load(defaults.PACKAGED_FILE)
         assert set(loaded["config"]) == set(db.CONFIG_KEYS)
-        for key in ("subreddits", "trigger_words", "responses"):
+        for key in ("trigger_words", "responses"):
             assert loaded["config"][key]
 
     def test_branding_values_are_valid(self, caplog):
@@ -48,16 +48,14 @@ class TestCustomFile:
 
     def test_values_are_cleaned(self, tmp_path):
         file = write(tmp_path, {
-            "subreddits": [" r/python ", "python", "Django"],
             "trigger_words": [" hi "],
             "responses": ["Hello!", "Hello!"],
-            "blocked_users": ["u/spambot"],
+            "blocked_users": ["@spambot", " 123456789012345678 "],
         })
         assert defaults.load(file)["config"] == {
-            "subreddits": ["python", "Django"],
             "trigger_words": ["hi"],
             "responses": ["Hello!"],
-            "blocked_users": ["spambot"],
+            "blocked_users": ["spambot", "123456789012345678"],
         }
 
     def test_blocked_users_and_branding_optional(self, tmp_path):
@@ -83,11 +81,11 @@ class TestInvalidFile:
 
     @pytest.mark.parametrize("data, message", [
         ([], "JSON object"),
-        ({**MINIMAL, "subreddits": []}, "'subreddits' must not be empty"),
-        ({"subreddits": ["test"], "responses": ["x"]}, "Missing key: 'trigger_words'"),
-        ({**MINIMAL, "subreddits": ["not a sub"]}, "Invalid subreddit name"),
+        ({**MINIMAL, "responses": []}, "'responses' must not be empty"),
+        ({"responses": ["x"]}, "Missing key: 'trigger_words'"),
         ({**MINIMAL, "trigger_words": ["x" * 101]}, "at most 100 characters"),
-        ({**MINIMAL, "blocked_users": ["bad name!"]}, "Invalid username"),
+        ({**MINIMAL, "responses": ["x" * 2001]}, "at most 2000 characters"),
+        ({**MINIMAL, "blocked_users": ["bad name!"]}, "Invalid username or user ID"),
     ])
     def test_same_rules_as_web_ui(self, tmp_path, data, message):
         file = write(tmp_path, data)
@@ -132,4 +130,3 @@ class TestBrandingFromFile:
 
     def test_env_can_restore_icon_hidden_by_file(self):
         assert branding({"BRAND_ICON": "🤖"}, {"icon": "none"})["icon"] == "🤖"
-

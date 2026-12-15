@@ -1,431 +1,147 @@
-# 🤖 Reddit Trigger Bot
+# 👑 Bobby B Bot — Discord version
 
-A Python bot that monitors a set of subreddits for trigger words, and replies whenever someone tags it, with a random pre-approved message. Configuration is stored in **PostgreSQL** and editable live via a **web UI** — no restarts needed.
+[![ko-fi](https://www.ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/L3L814HD5)
 
----
+The Discord version of Bobby B Bot: write one of its keywords in a server the bot is in, mention it, reply to one of its messages or send it a DM, and it replies with a random quote. Add it to your server via [this link](https://bit.ly/2C0kogN).
 
-## ✨ Features
-
-| Feature | Detail |
-|---|---|
-| 🎯 Trigger detection | Case-insensitive; matches anywhere in the text, or whole words only (`TRIGGER_MATCH`) |
-| 📣 Mentions | Replies when someone tags the bot (u/YourBot) anywhere on Reddit, no trigger word needed |
-| 🎲 Random responses | Picks randomly from your approved reply pool, never the same one twice in a row |
-| 🚦 Rate limits | Optional hourly cap, per-user cooldown and per-thread limit (all off by default) |
-| 🚫 Blocklist | Never reply to listed users (AutoModerator and the bot itself are always skipped) |
-| 💾 Postgres persistence | All config and reply history stored in a database |
-| 🔄 Hot-reload | Edit config live — the bot picks up changes within `DB_POLL_INTERVAL` seconds (default 10) |
-| 📡 Stream restart | Changing the subreddit list automatically restarts the comment stream |
-| 🌐 Web UI | Browser-based control panel to edit config and view analytics |
-| 📊 Analytics | Stats on subreddits, trigger words, keyword vs mention replies, activity by hour/day, top authors |
-| 🐳 Docker | One-command deploy with `docker compose up` |
-| 🔁 Auto-recovery | Bot recovers automatically from network/API errors |
+This is version 2, a rewrite that works like the [Reddit](https://github.com/bobby-b-bot/reddit-v2) and [Telegram](https://github.com/bobby-b-bot/telegram-v2) versions 2. The original bot is kept at the [`legacy-v1` tag of bobby-b-bot/discord](https://github.com/bobby-b-bot/discord/tree/legacy-v1).
 
 ---
 
-## 📁 Project Structure
+## 💬 How to use it
 
-```
-simple-reddit-trigger-bot/        ← repo root
-├── src/
-│   └── redditbot/                ← installable Python package
-│       ├── __init__.py
-│       ├── __main__.py           # python -m redditbot / reddit-bot CLI, logging setup
-│       ├── bot.py                # Comment stream, trigger matching, reply logic
-│       ├── bot_state.py          # Heartbeat shared with the /health endpoint
-│       ├── config.py             # Settings from environment variables
-│       ├── defaults.json         # First-run config and branding (edit this to make your own bot)
-│       ├── defaults.py           # Loads and checks the defaults file
-│       ├── validation.py         # Config rules shared by the Web UI and the defaults file
-│       ├── watcher.py            # BotDataWatcher (hot-reload from Postgres)
-│       ├── db.py                 # All Postgres operations + analytics queries
-│       ├── web_ui.py             # Flask web UI + REST API (served by waitress)
-│       └── templates/
-│           └── index.html        # Browser UI (Config + Analytics tabs)
-├── tests/
-│   ├── conftest.py               # Shared fixtures (DB tests skip without DATABASE_URL)
-│   ├── test_bot.py               # Trigger matching, response selection
-│   ├── test_bot_logic.py         # Reply flow, mentions, rate limits, main loop (mocked)
-│   ├── test_watcher.py           # Hot-reload
-│   ├── test_main.py              # Entry point: credential check, startup order, logging
-│   ├── test_config.py            # Env var parsing, credentials, compose wiring, branding
-│   ├── test_defaults.py          # Defaults file loading, validation, branding from it
-│   ├── test_web_ui.py            # API, auth, validation, size limits, stats, health
-│   ├── test_db.py                # DB helpers without a DB
-│   └── test_db_analytics.py      # DB + analytics integration tests (needs Postgres)
-├── .github/workflows/ci.yml      # Lint + tests against Postgres
-├── main.py                       # Convenience root entry point
-├── pyproject.toml                # Package metadata, dependencies, tool config
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example
-└── README.md
-```
+- **Keywords:** write `bobby b`, `bobbyb` or `bobby-b` in a message, in any case. They also match inside longer words, so "BobbyB's" works too.
+- **Talking to the bot:** mention it (`@Bobby B`), reply to one of its messages, or send it a DM, and it replies even without a keyword.
+
+The bot never replies to other bots or webhooks (so two bots can't reply to each other forever), or to users on its blocklist. Its replies never ping anyone, even if a quote contains `@everyone`.
 
 ---
 
-## 🚀 Quick Start (Docker — recommended)
+## ✨ What's new in version 2
 
-### 1. Clone the repo
-```bash
-git clone https://github.com/fzanettini/simple-reddit-trigger-bot.git
-cd simple-reddit-trigger-bot
-```
-
-### 2. Set up credentials
-```bash
-cp .env.example .env
-```
-
-Edit `.env` (see [Getting Reddit credentials](#-getting-reddit-api-credentials)). At minimum:
-```env
-REDDIT_CLIENT_ID=your_client_id
-REDDIT_CLIENT_SECRET=your_client_secret
-REDDIT_USERNAME=your_bot_username
-REDDIT_PASSWORD=your_bot_password
-POSTGRES_PASSWORD=pick_a_strong_password
-WEB_UI_PASSWORD=pick_another_strong_password
-```
-
-With Docker Compose you don't need `DATABASE_URL`: it is built from `POSTGRES_PASSWORD` and points at the bundled Postgres.
-
-> **Deploying with Dockhand, Portainer or a similar tool?** You don't need a `.env` file. Enter the same variables in the tool's environment-variable settings for the stack. `docker-compose.yml` passes each one to the bot, and if a required one is missing, Compose names it when you deploy. Empty values mean "use the default".
-
-### 3. Start everything
-```bash
-docker compose up -d
-```
-
-Postgres starts first, tables are created automatically, defaults are seeded, then the bot connects.
-
-### 4. Open the Web UI
-```
-http://localhost:5000
-```
-
-Log in with `WEB_UI_USERNAME` (default `admin`) and `WEB_UI_PASSWORD`. **If `WEB_UI_PASSWORD` is empty, the UI only listens on `127.0.0.1` inside the container and is not reachable from your browser.** This is deliberate, so the UI is never exposed without a password.
-
-> On first run the bot only watches **r/test** (set in [`defaults.json`](#-making-your-own-bot)). Change the subreddits in the UI once you're happy with your triggers and responses, and check each subreddit's rules on bots first.
+| | Version 1 | Version 2 |
+|---|---|---|
+| Configuration | `quotes.json` in the [utils](https://github.com/bobby-b-bot/utils) repo | Edited live in a password-protected web control panel, stored in Postgres |
+| Replies to | Mentions | Keywords, mentions, replies to the bot, DMs |
+| History | — | Database, with analytics: replies over time, keyword vs. mention, top servers, keywords and users |
+| Running it | `.env`, `logging_config.ini`, cloning two repos side by side | One `docker compose up -d`, or a stack in Dockhand / Portainer |
+| Safety | — | Optional hourly cap, per-user cooldown and per-server limit; automatic recovery from Discord and network errors; health check |
+| Library | discord.py 1.2 | discord.py 2 |
 
 ---
 
-## 🛠 Local Development (without Docker)
+## 🚀 Running it
 
-### 1. Create a virtual environment
+1. **Get the bot token.** In the [Discord Developer Portal](https://discord.com/developers/applications), open the bot's application → **Bot** → **Reset Token**, and copy it. Resetting stops any copy of the old bot that still uses the old token.
+2. **Let the bot read messages.** On the same **Bot** page, turn on **Message Content Intent** and save. Without it, Discord only shows the bot the text of messages that mention it and of DMs, so keywords are never seen.
+   - If the bot is in **100 or more servers**, Discord has to approve this intent first: apply on the same page. Until it's approved, set `READ_MESSAGE_CONTENT=false` and the bot answers mentions, replies and DMs only, like version 1.
+3. **Configure.** Clone this repo and create a `.env` file next to `docker-compose.yml` (or enter the same variables in Dockhand / Portainer):
+
+   ```env
+   DISCORD_BOT_TOKEN=the_token_from_the_developer_portal
+   POSTGRES_PASSWORD=pick_a_strong_password
+   WEB_UI_PASSWORD=pick_another_strong_password
+   ```
+
+4. **Start it:**
+
+   ```bash
+   docker compose up -d
+   ```
+
+5. Open the control panel at http://localhost:5002 and log in as `admin` with `WEB_UI_PASSWORD`.
+
+The quotes and keywords for a new install come from [`src/discordbot/defaults.json`](src/discordbot/defaults.json) and are only used for an **empty** database. After the first start, change them in the control panel; editing the file then has no effect.
+
+> 🔑 **The token is a password.** Anyone who has it controls the bot. Never commit `.env` (it's in `.gitignore`). If it ever leaks, reset it in the Developer Portal.
+
+### Running it next to the other bots
+
+The control panel is on port **5002** of the host (5000 inside the container), so it doesn't clash with the Reddit (5000) and Telegram (5001) bots. To use another port, change the left side of `"5002:5000"` in `docker-compose.yml`.
+
+---
+
+## ⚙️ Settings
+
+All settings are environment variables. Only `DISCORD_BOT_TOKEN` and `POSTGRES_PASSWORD` are required. See [`.env.example`](.env.example) for a commented list.
+
+| Variable | Default | Description |
+|---|---|---|
+| `DISCORD_BOT_TOKEN` | — | Bot token from the Developer Portal (**required**) |
+| `POSTGRES_PASSWORD` | — | Password for the bundled Postgres (**required** with Docker) |
+| `DATABASE_URL` | built by Compose | Postgres connection string; set it yourself only without Docker |
+| `WEB_UI_USERNAME` | `admin` | Control panel login |
+| `WEB_UI_PASSWORD` | _(empty)_ | Control panel password. Empty = the panel only listens inside the container, so it's unreachable |
+| `READ_MESSAGE_CONTENT` | `true` | Read every message for keywords (needs the Message Content intent). `false` = answer only mentions, replies and DMs |
+| `TRIGGER_MATCH` | `substring` | `substring`: keywords match anywhere, even inside words. `word`: whole words only |
+| `REPLY_TO_MENTIONS` | `true` | Also reply to mentions, replies to the bot and DMs, without a keyword |
+| `MAX_REPLIES_PER_HOUR` | `0` (off) | Most replies per rolling hour, in total |
+| `AUTHOR_COOLDOWN_HOURS` | `0` (off) | Don't reply to the same user again within this many hours |
+| `MAX_REPLIES_PER_SERVER_PER_HOUR` | `0` (off) | Most replies per rolling hour in one server, so one busy server can't use them all |
+| `DB_POLL_INTERVAL` | `10` | Seconds between checks for config changes made in the control panel |
+| `RETRY_PAUSE` | `60` | Seconds to wait after a failed start (bad token, intent not allowed, no network). The wait doubles after each failure, up to 15 minutes |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `LOG_FILE` | _(empty)_ | Also write logs to this file (stdout is always on) |
+| `TIMEZONE` | `UTC` | For log times and the analytics default, as a name like `Europe/London` or `America/Sao_Paulo` |
+| `BOT_DEFAULTS_FILE` | built-in | Path to your own first-run defaults file (same format as `defaults.json`) |
+| `BRAND_NAME`, `BRAND_TAGLINE`, `BRAND_ICON`, `BRAND_LOGO_URL`, `BRAND_ACCENT_COLOR` | from `defaults.json` | Control panel branding. `BRAND_ICON=none` hides the icon |
+
+### Blocking users
+
+In the control panel's **Blocked Users** box, enter a username (with or without `@`) or a user ID. IDs are safer because usernames can change. To copy an ID, turn on **Developer Mode** in Discord (User Settings → Advanced), then right-click the user → **Copy User ID**.
+
+### Responses and formatting
+
+Responses can use Discord's formatting: `[text](link)`, `**bold**`, `*italic*`. Discord messages are limited to 2,000 characters.
+
+---
+
+## 🩺 Health check and monitoring
+
+`GET /health` (no login needed) returns `200` when the database answers and the bot was connected to Discord in the last 2 minutes, and `503` otherwise. discord.py reconnects by itself after a dropped connection, so a short outage doesn't count. The Docker image uses `/health` as its `HEALTHCHECK`, so `docker ps` shows the container as `healthy` or `unhealthy`. Tools like Dockhand can send a notification when it turns unhealthy.
+
+Docker doesn't restart an unhealthy container on its own: `restart: unless-stopped` only reacts to the process exiting.
+
+---
+
+## 🛠 Development
+
 ```bash
 python -m venv .venv
-source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"       # installs package + dev deps (pytest, ruff…)
+. .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+
+ruff check .                  # lint
+pytest                        # tests; the database ones are skipped without DATABASE_URL
 ```
 
-### 2. Set up Postgres
-Make sure you have a local Postgres instance running, then create a database:
-```sql
-CREATE DATABASE reddit_bot;
-```
+To run the database tests too, start a throwaway Postgres and point `DATABASE_URL` at it:
 
-### 3. Configure `.env`
 ```bash
-cp .env.example .env
-# Edit .env — set the Reddit credentials and DATABASE_URL
+docker run -d --name discord-bot-test -e POSTGRES_DB=discord_bot_test \
+  -e POSTGRES_USER=bot_user -e POSTGRES_PASSWORD=bot_password -p 5435:5432 postgres:16-alpine
+DATABASE_URL=postgresql://bot_user:bot_password@localhost:5435/discord_bot_test pytest
 ```
 
-Running locally, the UI works without a password at `http://127.0.0.1:5000`.
+GitHub Actions runs the lint and all tests, with a Postgres service, on every push and pull request.
 
-### 4. Run
-```bash
-python main.py          # convenience wrapper
-python -m redditbot     # run as a module
-reddit-bot              # console script installed by pip
-```
+### How the code is organised
 
-### 5. Lint and test
-```bash
-ruff check .
-pytest
-```
-
-Tests that need Postgres are skipped unless `DATABASE_URL` is set, and `pytest` lists any skipped tests at the end of the run. To run the full suite, start a **throwaway** Postgres with Docker. Never point the tests at the bot's real database: they empty its tables.
-
-```powershell
-# Once: create the test database container (port 5433 avoids clashing with a local Postgres)
-docker run -d --name reddit-bot-test -p 5433:5432 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=reddit_bot_test postgres:16-alpine
-
-# Each session (PowerShell; in bash use `export VAR=value`)
-docker start reddit-bot-test
-$env:DATABASE_URL = "postgresql://postgres:test@localhost:5433/reddit_bot_test"
-$env:REQUIRE_DB = "1"   # fail instead of skipping if the database isn't reachable
-pytest
-```
-
-CI runs the full suite against Postgres on every push and pull request, with `REQUIRE_DB` set, so database tests can never be skipped there without failing the build.
-
----
-
-## ⚙️ Configuration
-
-### Bot config (Web UI)
-
-Stored in the **`bot_config` Postgres table** and edited in the Web UI:
-
-| Setting | Description |
+| File | What it does |
 |---|---|
-| `subreddits` | Subreddits to monitor (`r/` prefix optional) |
-| `trigger_words` | Words/phrases that trigger a reply (case-insensitive; see [Matching](#-matching-and-mentions)) |
-| `responses` | Pool of approved replies — one is chosen at random |
-| `blocked_users` | Usernames the bot never replies to (`u/` prefix optional) |
-
-### Environment variables
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `REDDIT_CLIENT_ID` | ✅ | — | Reddit app client ID |
-| `REDDIT_CLIENT_SECRET` | ✅ | — | Reddit app client secret |
-| `REDDIT_USERNAME` | ✅ | — | Bot's Reddit username |
-| `REDDIT_PASSWORD` | ✅ | — | Bot's Reddit password |
-| `REDDIT_USER_AGENT` | ❌ | `python:reddit-trigger-bot:v1.0 (by /u/<username>)` | Reddit API user agent |
-| `DATABASE_URL` | ✅ (non-Docker) | — | Postgres connection string |
-| `POSTGRES_PASSWORD` | ✅ (Docker) | — | Password for the bundled Postgres |
-| `WEB_UI_USERNAME` | ❌ | `admin` | Web UI login username |
-| `WEB_UI_PASSWORD` | ❌ | _(empty)_ | Web UI password. Empty = UI only on `127.0.0.1` |
-| `WEB_UI_HOST` / `WEB_UI_PORT` | ❌ | `0.0.0.0` / `5000` | Web UI bind address |
-| `BRAND_*` | ❌ | — | Web UI branding, see [Branding](#-branding) |
-| `BOT_DEFAULTS_FILE` | ❌ | _(built-in)_ | Path to your own first-run defaults file, see [Making your own bot](#-making-your-own-bot) |
-| `TRIGGER_MATCH` | ❌ | `substring` | `substring`: match anywhere in the text. `word`: whole words only |
-| `REPLY_TO_MENTIONS` | ❌ | `true` | Reply when someone tags the bot (u/YourBot) anywhere on Reddit |
-| `MAX_REPLIES_PER_HOUR` | ❌ | `0` (off) | Max replies in total per rolling hour |
-| `AUTHOR_COOLDOWN_HOURS` | ❌ | `0` (off) | Don't reply to the same user again within this many hours |
-| `MAX_REPLIES_PER_SUBMISSION` | ❌ | `0` (off) | Max replies in a single post's comment thread |
-| `DB_POLL_INTERVAL` | ❌ | `10` | Seconds between config change checks |
-| `STREAM_IDLE_SLEEP` | ❌ | `5` | Seconds to wait after a poll with no new comments |
-| `STREAM_PAUSE_ON_ERROR` | ❌ | `60` | Seconds to wait after a Reddit/network error. Also the first wait after a failed login, which then doubles up to 15 minutes |
-| `LOG_LEVEL` | ❌ | `INFO` | Logging level |
-| `LOG_FILE` | ❌ | _(empty)_ | Also log to this file (stdout is always on) |
-| `TIMEZONE` | ❌ | `UTC` | Timezone for log timestamps and the analytics tab's default, as an IANA name like `Europe/London` or `America/Sao_Paulo` |
-
-All rate limits are off (`0`) by default. Without them, the only brakes are Reddit's own limits on the account. A broad trigger (with substring matching, `the` matches almost every comment) or a burst of mentions can then post many replies quickly, which risks bans from subreddits or the account being flagged as spam. Consider an hourly cap sized above your normal traffic, e.g. `MAX_REPLIES_PER_HOUR=60`.
+| `src/discordbot/bot.py` | Reads messages, decides whether to reply, sends replies, connects to Discord |
+| `src/discordbot/db.py` | All Postgres queries: config, reply history, rate-limit counts, analytics |
+| `src/discordbot/web_ui.py` + `templates/index.html` | The control panel and `/health` |
+| `src/discordbot/watcher.py` | Picks up config changes from the database without a restart |
+| `src/discordbot/config.py` | Reads the environment variables |
+| `src/discordbot/defaults.json` | Keywords and quotes for a new install |
 
 ---
 
-## 🧩 Making Your Own Bot
+## 🤝 How to contribute
 
-This repo is a template. The first-run config and the Web UI branding come from [`src/redditbot/defaults.json`](src/redditbot/defaults.json), so a bot built on it usually only needs its own copy of that file:
-
-```json
-{
-  "subreddits":    ["learnpython", "python"],
-  "trigger_words": ["help me", "anyone know"],
-  "responses":     ["Hey! Have you checked the wiki?", "Great question!"],
-  "blocked_users": ["some_other_bot"],
-  "branding":      { "name": "HelperBot", "icon": "🦉", "accent_color": "#1e90ff" }
-}
-```
-
-- `subreddits`, `trigger_words` and `responses` are required, non-empty lists. `blocked_users` and `branding` are optional.
-- The lists follow the same rules as a save in the Web UI (see [Web UI](#-web-ui)). `branding` takes the `BRAND_*` settings without the prefix, in lower case: `name`, `tagline`, `icon`, `logo_url`, `accent_color`.
-- The file is only read into an **empty** database. Once the bot has a config, edit it in the Web UI; changing the file afterwards has no effect on it. Branding is read at every start, and a `BRAND_*` variable overrides the file's value.
-- An invalid file stops the bot at startup with a message naming the file and the problem.
-
-To keep pulling in template updates, start your bot from this repo's history and keep it as a remote:
-
-```bash
-git clone https://github.com/fzanettini/simple-reddit-trigger-bot.git my-bot
-cd my-bot
-git remote rename origin template
-git remote add origin https://github.com/you/my-bot.git
-# edit src/redditbot/defaults.json and README.md, commit, then:
-git push -u origin main
-
-git pull template main   # later: bring in template fixes
-```
-
-Without changing the code, a Docker deployment can also use another file: mount it into the container and set `BOT_DEFAULTS_FILE` to its path (e.g. `./my-defaults.json:/app/my-defaults.json:ro` and `BOT_DEFAULTS_FILE=/app/my-defaults.json`).
-
----
-
-## 🎯 Matching and Mentions
-
-**Trigger words** are always case-insensitive. A space in a trigger matches any spacing in the comment, including line breaks. `TRIGGER_MATCH` decides whether a trigger may be part of a longer word:
-
-| Trigger | Comment | `substring` (default) | `word` |
-|---|---|---|---|
-| `cat` | "Catnip" | ✅ | ❌ |
-| `catnip` | "CATNIP!" / "Catnip's" | ✅ | ✅ |
-| `help` | "that's helpful" | ✅ | ❌ |
-| `cat nip` | "Catnip" | ❌ (the space matters) | ❌ |
-
-With `substring`, keep triggers specific: a short trigger like `help` also fires on "helpful" and "helping".
-
-**Mentions:** when someone writes `u/YourBot` in a comment, Reddit sends the bot a "username mention" in its inbox. With `REPLY_TO_MENTIONS=true` the bot replies to those from **any subreddit**, with no trigger word needed. These still apply:
-- the blocklist, plus skipping its own comments and AutoModerator;
-- duplicate protection: a comment that contains a trigger *and* tags the bot gets one reply;
-- the rate limits.
-
-The analytics count keyword replies and mention replies separately (see [Analytics Tab](#-analytics-tab)). Mention replies have no trigger word, so they don't appear under Top Trigger Words.
-
-Things to know about mentions:
-- Reddit only sends a mention notification when a comment tags **3 users or fewer**, and only if the bot account's "username mentions" notifications are on (the default).
-- Only mentions that arrive while the bot is running are answered. Mentions sent while it was stopped are skipped.
-- Tags in post titles or post text aren't sent as mentions. Only comments are.
-- Since mentions can come from any subreddit, check that subreddits where people summon the bot allow bots.
-
----
-
-## 🗑️ Deleted Comments
-
-| When the comment is deleted | What happens |
-|---|---|
-| Before the bot sees it | Either it never appears in the stream, or its text is already `[deleted]` and no trigger matches. |
-| After it matched, before the reply is posted | Reddit rejects the reply. The bot logs a warning, records nothing, and moves on. The comment is not retried. |
-| After the bot replied | Not detected. The reply stays up under a `[deleted]` parent and still counts in analytics and rate limits. |
-| The author deletes their account | The comment's author is empty. The bot still replies, stores the author as empty, and skips the per-user cooldown (if enabled). |
-
-Comments **removed by moderators** may still accept replies, so the bot can reply under a removed comment.
-
----
-
-## 🗄️ Database Schema
-
-Tables are created (and migrated) automatically on startup.
-
-### `bot_config`
-| Column | Type | Description |
-|---|---|---|
-| `key` | TEXT PK | `subreddits`, `trigger_words`, `responses`, or `blocked_users` |
-| `value` | JSONB | Array of strings |
-| `updated_at` | TIMESTAMPTZ | Updated on every save (drives hot-reload) |
-
-### `replied_comments`
-| Column | Type | Description |
-|---|---|---|
-| `comment_id` | TEXT PK | Reddit comment ID |
-| `submission_id` | TEXT | Fullname of the post the comment is in (`t3_…`) |
-| `subreddit` | TEXT | Which subreddit the comment was in |
-| `source` | TEXT | Why the bot replied: `keyword` (a trigger word matched) or `mention` (it was tagged). Rows from older versions are `keyword` |
-| `trigger` | TEXT | Which trigger word matched (empty for mentions) |
-| `author` | TEXT | Reddit username of the commenter |
-| `response` | TEXT | The reply the bot sent |
-| `replied_at` | TIMESTAMPTZ | When the bot replied |
-
----
-
-## 🌐 Web UI
-
-### ⚙️ Config Tab
-- **Subreddits / Trigger Words / Blocked Users** — tag-style inputs (type + Enter to add, `×` to remove)
-- **Responses** — each response is a resizable textarea; add/remove freely
-- **Save** — writes to Postgres; the bot hot-reloads within `DB_POLL_INTERVAL` seconds
-
-Saved values are checked before they're stored: subreddit names and usernames must follow Reddit's naming rules, trigger words can be at most 100 characters, responses at most 10,000 (Reddit's comment limit), and each list at most 500 items. A save request larger than 6 MB is rejected.
-
-### 📊 Analytics Tab
-- **KPI cards** — total replies, keyword replies, mention replies, unique subreddits, unique authors, first/last reply
-- **Replies over time** — sparkline chart with 7d / 30d / 90d toggle; a dashed line shows the mentions, and hovering a day shows the keyword/mention split
-- **Replies by type** — trigger word vs tagged (u/YourBot)
-- **Top subreddits**, **top trigger words**, **top authors**
-- **Activity by hour** and **by day of week**
-- **Timezone picker** — days, hours and dates are shown in the bot's `TIMEZONE` (UTC unless set); pick another timezone, such as your browser's, and this browser remembers it
-
-### 🎨 Branding
-
-Put your bot's name and look on the control panel with these optional environment variables. Set them like any other variable (`.env`, your deployment tool's settings, or `docker run -e`):
-
-| Variable | Default | What it changes |
-|---|---|---|
-| `BRAND_NAME` | `Reddit Bot` | Header and browser tab title (max 60 characters) |
-| `BRAND_TAGLINE` | _"Edit subreddits, triggers and responses live…"_ | Line under the header (max 200 characters) |
-| `BRAND_ICON` | 🤖 | Emoji or short text before the name. Set it to `none` to hide it |
-| `BRAND_LOGO_URL` | — | `http(s)://` image shown instead of the icon, also used as the tab icon |
-| `BRAND_ACCENT_COLOR` | `#ff4500` | Header highlight colour, as `#rgb` or `#rrggbb` |
-
-```env
-BRAND_NAME=HelperBot
-BRAND_ICON=🦉
-BRAND_ACCENT_COLOR=#1e90ff
-```
-
-Invalid values (too long, not a hex colour, not an http(s) link) are logged as a warning at startup and replaced by the default. Branding is read when the bot starts, so restart the container after changing it (`docker compose up -d` does this when `.env` changes).
-
-### Health check
-`GET /health` (no auth) returns `200` when the database is reachable and the stream loop has ticked in the last 2 minutes, otherwise `503`. The Docker image uses it as its `HEALTHCHECK`.
-
----
-
-## 🐳 Docker Reference
-
-```bash
-docker compose up -d                 # start all services in the background
-docker compose logs -f bot           # view live bot logs
-docker compose up -d --build bot     # rebuild after code changes
-docker compose down                  # stop all services
-docker compose down -v               # stop and wipe the database
-```
-
----
-
-## 📊 Analytics API
-
-```
-GET /api/stats?days=30&tz=Europe/London
-```
-
-`days` (1–365, default 30) controls the `over_time` window: one entry per day, oldest first and ending today, with zeros for days without replies. `tz` (default: `TIMEZONE`) is the IANA timezone that days and hours are counted in; an unknown name returns `400`. `first_reply` and `last_reply` are always UTC timestamps. Returns:
-
-```json
-{
-  "timezone":     "Europe/London",
-  "overview":     { "total_replies": 42, "keyword_replies": 35, "mention_replies": 7,
-                    "unique_subreddits": 3, ... },
-  "by_subreddit": [ { "subreddit": "learnpython", "replies": 20 }, ... ],
-  "by_source":    [ { "source": "keyword", "replies": 35 },
-                    { "source": "mention", "replies": 7 } ],
-  "by_trigger":   [ { "trigger": "help me", "hits": 15 }, ... ],
-  "by_hour":      [ { "hour": 0, "replies": 2 }, ... ],
-  "by_dow":       [ { "day": "Mon", "replies": 8 }, ... ],
-  "over_time":    [ { "day": "2026-09-01", "replies": 5, "keyword": 4, "mention": 1 }, ... ],
-  "top_authors":  [ { "author": "some_user", "triggers": 4 }, ... ]
-}
-```
-
----
-
-## 🔑 Getting Reddit API Credentials
-
-1. Go to **https://www.reddit.com/prefs/apps**
-2. Scroll down and click **"Create another app…"**
-3. Fill in:
-   - **Name**: anything (e.g. `my-trigger-bot`)
-   - **Type**: select **script**
-   - **Redirect URI**: `http://localhost:8080`
-4. Click **Create app**
-5. Copy the **client ID** (shown under the app name) and **client secret**
-6. Use your bot account's **username** and **password** in `.env`
-
-> ⚠️ Use an account with some karma that isn't brand new: Reddit rate-limits new accounts. Many subreddits ban bots outright, so check their rules before adding them.
-
----
-
-## 📝 Logging
-
-The bot logs to **stdout** (visible in `docker compose logs`). Set `LOG_FILE` to also write to a file. Timestamps are in `TIMEZONE` (UTC unless set) and end with the UTC offset, e.g. `2026-01-31 09:15:02,481 -0300`.
-
-- `INFO` — normal operation (trigger found, reply sent, rate limit hit, config reloaded)
-- `WARNING` — recoverable issues (Reddit API rejected a reply, DB poll failure)
-- `ERROR` — network/server errors and failed logins (the bot retries automatically)
-
-If the bot can't log in to Reddit, it keeps running and retries, waiting `STREAM_PAUSE_ON_ERROR` seconds at first and doubling the wait up to 15 minutes. The log says whether Reddit rejected the app's client ID and secret or the username and password, and which settings to check. Meanwhile the Web UI stays reachable and `/health` returns `503`, so Docker shows the container as unhealthy. After fixing the credentials, restart the container to retry straight away.
-
----
-
-## 🤝 Contributing
-
-1. Fork the repo
-2. Create a feature branch: `git checkout -b feature/my-feature`
-3. Make sure `ruff check .` and `pytest` pass
-4. Commit, push, and open a Pull Request
-
----
+Feature requests such as new quotes are welcome via issues on GitHub! You can also contribute by donating via [Ko-fi](https://ko-fi.com/L3L814HD5) or [PayPal](http://paypal.me/FSZanettini) to keep the servers running.
 
 ## 📄 License
 
-This project is licensed under the [MIT License](LICENSE) — do whatever you want with it.
+[MIT](LICENSE)
