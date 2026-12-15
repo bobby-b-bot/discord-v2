@@ -22,6 +22,10 @@ services:
 
   # ── Discord Bot + Web UI ────────────────────────────────────────────────────
   bot:
+    # The released image from GitHub's registry. BOT_VERSION picks the release
+    # (e.g. 2.0.0); unset means the latest. `docker compose pull` downloads it,
+    # and `docker compose up -d --build` builds this folder's code instead.
+    image: ghcr.io/bobby-b-bot/discord-v2:${BOT_VERSION:-latest}
     build: .
     restart: unless-stopped
     depends_on:

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:   # the Release workflow runs these same checks first
 
 jobs:
   test:
@@ -29,9 +30,9 @@ jobs:
       REQUIRE_DB: "1"   # fail rather than skip the DB tests if Postgres is unavailable
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
