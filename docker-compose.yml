@@ -35,8 +35,9 @@ services:
       # Web UI: port WEB_UI_PORT on the host (default 5002) goes to port 5000 in
       # the container. 5002 so it can run next to the Reddit (5000) and Telegram
       # (5001) bots. It is only reachable from the host when WEB_UI_PASSWORD is set.
-      # Change to "127.0.0.1:${WEB_UI_PORT:-5002}:5000" to keep it off your network entirely.
-      - "${WEB_UI_PORT:-5002}:5000"
+      # Set WEB_UI_BIND=127.0.0.1 to keep it off your network entirely (reach it through
+      # an SSH tunnel or a reverse proxy instead). Unset means every address, as before.
+      - "${WEB_UI_BIND:-}:${WEB_UI_PORT:-5002}:5000"
     environment:
       # Points at the db service above. The password goes separately, so any
       # characters in it work (in the URL, % @ / : # would break it).

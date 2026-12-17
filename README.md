@@ -97,6 +97,8 @@ All settings are environment variables. Only `DISCORD_BOT_TOKEN` and `POSTGRES_P
 | `DATABASE_PASSWORD` | set by Compose | Password for `DATABASE_URL`, given separately so any characters work (in the URL, `%` `@` `/` `:` `#` would break it) |
 | `WEB_UI_USERNAME` | `admin` | Control panel login |
 | `WEB_UI_PASSWORD` | _(empty)_ | Control panel password. Empty = the panel only listens inside the container, so it's unreachable |
+| `WEB_UI_PORT` | `5002` | The host's port for the control panel (Docker only) |
+| `WEB_UI_BIND` | _(every address)_ | The host address to open that port on (Docker only). `127.0.0.1` keeps the panel off your network, for use through an SSH tunnel or a reverse proxy |
 | `READ_MESSAGE_CONTENT` | `true` | Read every message for keywords (needs the Message Content intent). `false` = answer only mentions, replies and DMs |
 | `TRIGGER_MATCH` | `substring` | `substring`: keywords match anywhere, even inside words. `word`: whole words only |
 | `REPLY_TO_MENTIONS` | `true` | Also reply to mentions, replies to the bot and DMs, without a keyword |
